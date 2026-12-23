@@ -3,7 +3,7 @@ name: lite cross-OS
 
 on:
   push:
-    branches: [lite, local-08-final-fixes]
+    branches: [lite]
 
 permissions: { contents: read }
 
@@ -24,27 +24,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-connector-channel
-          ref: lite-local
+          ref: lite
           path: "ws dir/paymenthub-ee-connector-channel"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-bff
-          ref: lite-local
+          ref: lite
           path: "ws dir/paymenthub-ee-bff"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-data-pipeline
-          ref: lite-local
+          ref: lite
           path: "ws dir/paymenthub-ee-data-pipeline"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-e2e-tests
-          ref: lite-local
+          ref: lite
           path: "ws dir/paymenthub-ee-e2e-tests"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-connector-ams-mifosx
-          ref: lite-local
+          ref: lite
           path: "ws dir/paymenthub-ee-connector-ams-mifosx"
 
       - uses: actions/setup-java@v4
