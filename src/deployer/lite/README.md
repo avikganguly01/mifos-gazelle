@@ -78,8 +78,9 @@ Lite builds each service from its own repository. The repositories sit next to t
 - `paymenthub-ee-core` is the exception. When it is there, lite builds the services with its `core`
   library. When it is not, they use the core that Mifos publishes, and the build does not say so. The
   published core can lack classes that the forks' services need. The BOM (the list of library versions)
-  always comes from Mifos. `./lite.sh unit`, and the test runner that `./lite.sh test` starts, run Gradle
-  inside one repository, so they still use the published core.
+  comes from Mifos. `./lite.sh unit` is different: it first publishes this core and its BOM to the local
+  Maven folder (`~/.m2`), because the tests of channel and ams-mifosx need core's test classes. The test
+  runner that `./lite.sh test` starts still uses the published core.
 
 ## Quick start
 

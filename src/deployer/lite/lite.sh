@@ -440,6 +440,10 @@ cmd_unit() {
   # ponytail: no OPS_APP_PG_TEST_* here; ops-app's MigrationParityTest also needs MySQL, which tier A lacks, so it skips
   LITE_UNIT_EXCLUDES="$(native_path "$LITE_DIR/unit-excludes.txt")"
   export LITE_UNIT_EXCLUDES
+  # channel's and ams-mifosx's tests need core's test fixtures, which Mifos does not publish
+  if [ -d "$LITE_REPOS_DIR/paymenthub-ee-core" ]; then
+    (cd "$LITE_REPOS_DIR/paymenthub-ee-core" && ./gradlew --no-daemon publishToMavenLocal) || return 1
+  fi
   for r in paymenthub-ee-connector-channel paymenthub-ee-bff paymenthub-ee-data-pipeline \
     paymenthub-ee-e2e-tests paymenthub-ee-connector-ams-mifosx; do
     dir="$LITE_REPOS_DIR/$r"
