@@ -6,11 +6,6 @@ repositories { mavenCentral() }
 def versions = new Properties()
 file('../gradle.properties').withInputStream { versions.load(it) }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
 dependencies {
     implementation "io.camunda:zeebe-client-java:${versions.getProperty('zeebeVersion')}"
     implementation "org.apache.kafka:kafka-clients:${versions.getProperty('kafkaVersion')}"

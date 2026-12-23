@@ -28,12 +28,14 @@ public abstract class LiteSmokeTask extends DefaultTask {
     @TaskAction
     public void run() {
         BpmnModelInstance model = Bpmn.createExecutableProcess("lite_smoke").startEvent().endEvent().done();
+        long instanceKey;
         try (ZeebeClient client = ZeebeClient.newClientBuilder()
                 .gatewayAddress(getGateway().get())
                 .usePlaintext()
                 .build()) {
             client.newDeployResourceCommand().addProcessModel(model, "lite_smoke.bpmn").send().join();
-            client.newCreateInstanceCommand().bpmnProcessId("lite_smoke").latestVersion().send().join();
+            instanceKey = client.newCreateInstanceCommand().bpmnProcessId("lite_smoke").latestVersion().send().join()
+                    .getProcessInstanceKey();
         }
 
         Properties props = new Properties();
@@ -47,7 +49,7 @@ public abstract class LiteSmokeTask extends DefaultTask {
             long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
             while (System.nanoTime() < deadline) {
                 for (ConsumerRecord<String, String> r : consumer.poll(Duration.ofSeconds(1))) {
-                    if (r.value() != null && r.value().contains("lite_smoke")) {
+                    if (r.value() != null && r.value().contains(String.valueOf(instanceKey))) {
                         getLogger().lifecycle("exported record found on zeebe-export (offset {})", r.offset());
                         return;
                     }
