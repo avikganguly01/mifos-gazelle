@@ -14,6 +14,14 @@ ams:
         password: password
         authtype: basic
         fspId: payerfsp
+    # the /ams/accounts status and name routes call these hosts whatever ams.local.enabled says (AmsFinXService);
+    # fin12 points them at mifos.mifos.gazelle.test. LITE_PORT_WIREMOCK comes from the environment lite.sh starts us with.
+    interop:
+      host: http://localhost:${LITE_PORT_WIREMOCK}
+    customer:
+      host: http://localhost:${LITE_PORT_WIREMOCK}
+    account:
+      host: http://localhost:${LITE_PORT_WIREMOCK}
 # the built-in Fineract stub answers on ams-mifosx's own port, so follow LITE_PORT_AMS (fin12 hard-codes 7070)
 mock-service:
   local:

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/fineract-provider/api/v1/clients/[^/]+"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "firstname": "Lite",
+      "lastname": "Client",
+      "fullname": "Lite Client",
+      "displayName": "Lite Client"
+    }
+  }
+}
