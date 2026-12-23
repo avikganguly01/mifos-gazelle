@@ -88,3 +88,12 @@ def dbNames = [liteProps.getProperty('LITE_CORE_DB')] + liteProps.getProperty('L
         user = liteProps.getProperty('LITE_PG_USER')
     }
 }
+
+tasks.register('deployBpmns', org.mifos.lite.LiteDeployBpmnsTask) {
+    def csv = { String k -> (liteProps.getProperty(k) ?: '').split(',').collect { it.trim() }.findAll { it } }
+    def listed = csv('LITE_BPMNS') + (project.hasProperty('withFineract') ? csv('LITE_BPMNS_FINERACT') : [])
+    def repos = file(liteProps.getProperty('LITE_REPOS_DIR')).toPath()
+    gateway = "localhost:${liteProps.getProperty('LITE_PORT_ZEEBE_GATEWAY')}"
+    files = listed.collect { repos.resolve(it).normalize().toString() }
+    tenants = liteProps.getProperty('LITE_TENANTS').split(',').toList()
+}
