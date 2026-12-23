@@ -10,6 +10,19 @@ Lite is for two things: running PH-EE's end-to-end (Cucumber) test suite on a de
 It is not for production. It has no high availability, one broker partition, no TLS between services and
 no backups, and Zeebe 8.2 no longer gets security patches.
 
+**Duplicate protection is weaker than on Gazelle.** Channel answers a repeated request (same
+`X-CorrelationID`) from an idempotency claim instead of starting a second transfer. Lite keeps those claims
+in channel's memory, not in Redis:
+
+- A channel restart loses them. A client that retries after a restart can start a second transfer, where
+  Redis would answer 409.
+- Claims are not shared between channel instances, so run one channel only.
+- A single claim cannot be deleted. Where channel's `IdInterceptor` says to delete the key of a stuck
+  claim, the remedy on lite is a restart, which drops every claim.
+- `up --with-fineract` turns duplicate protection off for `/channel/gsma/transaction`: run C's tests send
+  the same `X-CorrelationID` on every GSMA call, so channel would answer later scenarios with the first
+  one's stored reply and start no workflow.
+
 What runs, one Java process each:
 
 - **Zeebe**, the workflow engine that runs the payment flows (BPMN), with PH-EE's Kafka exporter;
@@ -26,11 +39,14 @@ PostgreSQL, where ops-app reads them.
 
 ## Prerequisites
 
-- **JDK 21**, set as `JAVA_HOME` and first on `PATH`. `up` checks `java -version`.
+- **JDK 21**, set as `JAVA_HOME` and first on `PATH`. `up` checks `java -version` for both.
 - **Git and bash**: Git Bash on Windows 11, or the bash of macOS or Linux.
 - **PostgreSQL** that this machine can reach, with a user that may create databases. Host, port and user
   are in [`lite.properties`](lite.properties) (`LITE_PG_HOST=localhost`, `LITE_PG_PORT=5432`,
   `LITE_PG_USER=postgres`). The password goes in `.env` (see Quick start). `up` creates the databases it needs.
+  On a shared PostgreSQL server, check that the database names are free: `up` (its `dbInit` step) reuses an
+  existing database of the same name, and `clean --db` drops them without asking.
+- About 4 GB of free memory when you run `up` (lite's Java peaked at 3.2 GB; PostgreSQL is not counted).
 
 Nothing else is needed at runtime: no Docker, Kubernetes, curl or psql. The first `up` needs internet
 access, because Gradle downloads Zeebe, Kafka and the services' dependencies.
@@ -98,7 +114,8 @@ Lite builds each service from its own repository. The repositories sit next to t
    `it's` becomes `LITE_PG_PASSWORD='it'\''s'`.
 
    `.env` is git-ignored. You can export `LITE_PG_PASSWORD` in the shell instead. Lite gives the password
-   to the services only through their environment, never on a command line, and never prints it.
+   only to the processes that use it (ops-app, importer-rdbms and Gradle's database tasks), through their
+   environment, never on a command line, and never prints it.
 
 3. Start the stack, run the tests, stop the stack:
 
@@ -121,9 +138,9 @@ Run them from `src/deployer/lite` as `./lite.sh <command>`. With no command, `li
 | `status` | One row per service, then the `other java since up` row and the total against the 6,144 MB budget (see Memory). |
 | `logs <name>` | Shows the last 200 lines of `logs/<name>.log` and follows it; Ctrl+C stops. Names: `kafka`, `zeebe`, `ops-app`, `importer-rdbms`, `channel`, `mock-payment-schema`, and after `up --with-fineract` also `ams-mifosx` and `wiremock`. |
 | `clean` | Runs `down`, then deletes `run/`, `logs/` and `data/` (Kafka's and Zeebe's data). |
-| `clean --db` | The same, and drops the databases `lite_tenants`, `gorilla` and `wakanda`. Needs PostgreSQL 13 or later, for `DROP DATABASE … WITH (FORCE)`. |
+| `clean --db` | The same, and drops the databases `LITE_CORE_DB` and `LITE_TENANTS` name (default `lite_tenants`, `gorilla`, `wakanda`). Needs PostgreSQL 13 or later, for `DROP DATABASE … WITH (FORCE)`. |
 | `test [TAG_EXPRESSION]` | Runs the end-to-end suite against the running stack (see Tests). |
-| `unit` | Runs the unit tests of the five service repositories; needs no stack and no database (see Tests). |
+| `unit` | Runs the unit tests of the five service repositories; needs no database; run it with the stack down and port 5000 free (see Tests). |
 
 **Command**: what follows `./lite.sh`. **What it does**: its effect, in order.
 
@@ -133,7 +150,7 @@ Run them from `src/deployer/lite` as `./lite.sh <command>`. With no command, `li
 |---|---|---|---|
 | Kafka | 9092 broker, 9093 controller | generated `run/kafka.properties` | `LITE_PORT_KAFKA`, `LITE_PORT_KAFKA_CONTROLLER` |
 | Zeebe | 26500 gateway, 26501 command, 26502 internal, 9600 monitoring | environment: `ZEEBE_BROKER_*`, and `SERVER_PORT` for monitoring | `LITE_PORT_ZEEBE_GATEWAY`, `LITE_PORT_ZEEBE_COMMAND`, `LITE_PORT_ZEEBE_INTERNAL`, `LITE_PORT_ZEEBE_MONITORING` |
-| importer-rdbms | 8000 HTTP, **5000 health (hard-coded)** | `--server.port`; the health port is fixed in the importer's `Healthcheck.java` | `LITE_PORT_IMPORTER` (5000 cannot be changed) |
+| importer-rdbms | **5000 health (hard-coded)**; it has no web server | fixed in the importer's `Healthcheck.java` | none (5000 cannot be changed) |
 | ops-app | 5001 | `--server.port` | `LITE_PORT_OPS_APP` |
 | ams-mifosx (`--with-fineract`) | 7070 HTTP and its Fineract stub, 5002 Camel | `--server.port`, `--camel.server-port` | `LITE_PORT_AMS`, `LITE_PORT_AMS_CAMEL` |
 | channel | 8081 API, 8082 actuator, 5003 Camel | `--server.port`, `--management.server.port`, `--camel.server-port` | `LITE_PORT_CHANNEL`, `LITE_PORT_CHANNEL_ACTUATOR`, `LITE_PORT_CHANNEL_CAMEL` |
@@ -145,6 +162,10 @@ Run them from `src/deployer/lite` as `./lite.sh <command>`. With no command, `li
 port. **`lite.properties` key**: where you change it.
 
 `up` refuses to start when a port it will use is taken, and names the port.
+
+Ports 5000, 5002 and 5003 listen on all network interfaces, because configuration cannot move them: the
+importer's health server, and the Camel REST ports of ams-mifosx and channel. Every other port listens on
+loopback (127.0.0.1) only.
 
 ## Tenants
 
@@ -185,7 +206,8 @@ line of `status`. **Other Java MB**: the `other java since up` row, which the to
 ### Tier A: `./lite.sh unit`
 
 `unit` runs `./gradlew test` in each service repository: channel, ops-app, data-pipeline, e2e-tests (its
-`mock-payment-schema` module only) and ams-mifosx. It needs no stack and no database, and keeps
+`mock-payment-schema` module only) and ams-mifosx. It needs no database; run it with the stack down and port
+5000 free, because data-pipeline's zeebe-ops test binds port 5000. Otherwise `unit` refuses. It keeps
 `LITE_PG_PASSWORD` out of the test JVMs. It prints one row per repository: REPO, then TESTS, FAILURES,
 ERRORS and SKIPPED summed over that repository's JUnit results. It fails if any repository has a failure or
 an error, or if Gradle itself fails. A repository that is not checked out gets a "skipped" row.
@@ -238,7 +260,7 @@ service that did not start.
 | Message | Meaning | What to do |
 |---|---|---|
 | `LITE_PG_PASSWORD is not set (put it in .env)` | No password in `.env` or the shell | Create `.env` (Quick start, step 2) |
-| `java 21 is required, java -version reports …` | The `java` on `PATH` is not 21 | Put JDK 21 first on `PATH` |
+| `java 21 is required, java -version reports …` | The `java` on `PATH`, or `$JAVA_HOME/bin/java`, is not 21 | Put JDK 21 first on `PATH` and set `JAVA_HOME` to it |
 | `partly running: ./lite.sh down first` | Some services of an earlier `up` still run | `./lite.sh down`, then `up` |
 | `port <n> is in use by another program` | Another program listens on a lite port | Stop it, or move lite's port in `lite.properties` (5000 cannot move) |
 | `<name> did not answer 2xx on port …`, or for Kafka `kafka did not open port …` | The service was not healthy in time | Read the log lines printed below it. On a slow machine, raise that service's `LITE_TIMEOUT_*` in `lite.properties` |
@@ -254,8 +276,8 @@ Every failure from the port check onwards also prints `up failed, stopping what 
 dead-letter topic. This is upstream importer behaviour and does not affect the tests.
 
 **macOS: port 5000.** The AirPlay Receiver listens on port 5000, which the importer needs for its
-hard-coded health port, so `up` stops with `port 5000 is in use by another program`. Turn AirPlay Receiver
-off in System Settings, under General → AirDrop & Handoff.
+hard-coded health port, so `up` stops with `port 5000 is in use by another program`, and `unit` fails the
+same way. Turn AirPlay Receiver off in System Settings, under General → AirDrop & Handoff.
 
 **Windows: `down` force-kills,** with `taskkill /F`. Afterwards `tasklist //FI "IMAGENAME eq java.exe"`
 should list none of lite's processes (write `//FI` in Git Bash, which would rewrite `/FI` as a path).
@@ -265,19 +287,6 @@ force-kill, Kafka's next start took 14–15 s on Windows, against 5 s on empty d
 **Closing the window that ran `up` does not stop the stack.** Git Bash first asks for confirmation, because
 processes are running. When the window was closed anyway, Kafka and Zeebe kept running (checked on Windows,
 with those two services). Stop the stack with `./lite.sh down` from a new window.
-
-**Windows: a clone made before `src/deployer/lite/.gitattributes` existed.** Without
-`core.autocrlf=false`, such a clone can keep CRLF copies of lite's files even after a pull, and
-`git status` does not show them. Clones made as in Quick start are not affected. To rewrite the folder
-with LF line ends, from the `mifos-gazelle` folder:
-
-```bash
-git rm -r -q --cached src/deployer/lite
-git checkout HEAD -- src/deployer/lite
-```
-
-This reverts every tracked file in the folder, your edits to `lite.properties` and `config/*.yml`
-included, so copy or commit those first. The git-ignored `.env` stays.
 
 **The first `up` stops while Gradle downloads itself.** On a slow network the Gradle wrapper's download can
 time out: it waits 10 s (`networkTimeout=10000`, in milliseconds, in
@@ -290,6 +299,8 @@ in that file, for example to `120000`.
   `quorum-state` file and fails at start. macOS and Linux use 3.5.1.
 - Kafka ships no logging binding, and 3.5.1 exited silently without one, so lite's build adds `slf4j-reload4j`.
 - Zeebe 8.2's broker ignores program arguments: change Zeebe settings in `config/zeebe.yml`.
+- Lite switches off Zeebe's disk-space monitoring, so on a nearly full drive Zeebe writes until writes
+  fail. Keep free space on the drive that holds `data/`.
 - Zeebe 8.2.12 runs on Java 21 (checked on Windows); the broker needs no second JDK.
 
 ## Versions and licences
