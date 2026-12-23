@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PH-EE Lite entry point: up [--with-fineract] | down | status | logs <name> | clean [--db]
+# PH-EE Lite entry point: up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION]
 # With LITE_SOURCE_ONLY=1, sourcing this file only defines the functions.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -141,6 +141,16 @@ KNOWN="kafka zeebe ops-app importer-rdbms channel mock-payment-schema"
 # Gazelle's own flags for every Spring service (paymenthub-ee-connector-channel.yaml:157)
 SPRING_JVM=(-Xms128m -Xmx256m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=128m)
 
+# prints "<running> <total>" for the KNOWN services
+count_running() {
+  local n running=0 total=0
+  for n in $KNOWN; do
+    total=$((total + 1))
+    if is_running "$n"; then running=$((running + 1)); fi
+  done
+  echo "$running $total"
+}
+
 cmd_up() {
   local fin="" wf=0 n p ver busy running=0 total=0
   case "${1:-}" in
@@ -152,10 +162,7 @@ cmd_up() {
   if [ -z "${LITE_PG_PASSWORD:-}" ]; then echo "LITE_PG_PASSWORD is not set (put it in .env)"; return 1; fi
   ver="$(java -version 2>&1 | sed -nE 's/.*version "([^"]*)".*/\1/p' | head -n 1 || true)"
   if [ "${ver%%.*}" != "21" ]; then echo "java 21 is required, java -version reports ${ver:-nothing}"; return 1; fi
-  for n in $KNOWN; do
-    total=$((total + 1))
-    if is_running "$n"; then running=$((running + 1)); fi
-  done
+  read -r running total <<<"$(count_running)"
   if [ "$running" -eq "$total" ]; then echo "already up (./lite.sh status)"; return 0; fi
   if [ "$running" -gt 0 ]; then echo "partly running: ./lite.sh down first"; return 1; fi
 
@@ -333,6 +340,23 @@ cmd_status() {
   if [ "$total" -le 6144 ]; then echo "total ${total} MB of 6144 MB budget: OK"; else echo "total ${total} MB of 6144 MB budget: OVER"; fi
 }
 
+cmd_test() {
+  local running total filter e2e
+  read -r running total <<<"$(count_running)"
+  if [ "$running" -ne "$total" ]; then echo "stack is down: ./lite.sh up first"; return 1; fi
+  load_settings
+  # every placeholder in the suite's integration-test application.yaml whose default host is a lite process
+  export CHANNEL_CONNECTOR_CONTACTPOINT="http://localhost:$LITE_PORT_CHANNEL" CHANNEL_BASE_URL="http://localhost:$LITE_PORT_CHANNEL" \
+    OPERATIONS_APP_CONTACTPOINT="http://localhost:$LITE_PORT_OPS_APP" OPERATIONS_APP_DPG_CONTACTPOINT="http://localhost:$LITE_PORT_OPS_APP" \
+    MOCK_PAYMENT_SCHEMA_CONTACTPOINT="http://localhost:$LITE_PORT_MOCK" \
+    AMS_BASE_URL="http://localhost:$LITE_PORT_AMS" AMS_MIFOS_MOCK_BASE_URL="http://localhost:$LITE_PORT_AMS" \
+    FINERACT_BASE_URL="http://localhost:$LITE_PORT_WIREMOCK" CALLBACK_URL="http://localhost:53013"
+  if [ -n "${1:-}" ]; then filter="-Dcucumber.filter.tags=$1"; else filter="-Dcucumber.filter.name=^MFT-001 "; fi
+  e2e="$LITE_REPOS_DIR/paymenthub-ee-e2e-tests"
+  # --rerun: Gradle would otherwise skip a test task it considers up to date; its exit status is ours
+  "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$filter"
+}
+
 cmd_logs() {
   local name="${1:-}" n
   for n in $KNOWN; do
@@ -349,7 +373,8 @@ main() {
     status) cmd_status ;;
     logs) cmd_logs "${2:-}" ;;
     clean) cmd_clean "${2:-}" ;;
-    *) echo "usage: lite.sh up [--with-fineract] | down | status | logs <name> | clean [--db]"; return 1 ;;
+    test) cmd_test "${2:-}" ;;
+    *) echo "usage: lite.sh up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION]"; return 1 ;;
   esac
 }
 
