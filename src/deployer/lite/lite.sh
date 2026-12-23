@@ -400,7 +400,8 @@ cmd_test() {
   # every run goes ahead even if an earlier one failed; the exit status counts them all
   # B: the money path, first, because it seeds the transfer that GT-001 and GTX-002 read
   run_suite B "-Dcucumber.filter.name=^MFT-001 " || rc=$?
-  # B2: the @common and @gov reads and validations that need no GovStack service, plus the suite's self-contained checks
+  # B2: the @common and @gov reads and validations that need no GovStack service, the suite's self-contained checks,
+  # and the end-to-end channel collection of a transaction request
   run_suite B2 "-Dcucumber.filter.name=^(GT-001 |GTX-001 |GTX-002 |MS-001 |MS-002 |TS-001 |TS-002 |ECV-00[1-4] |Parse X\.509 Certificate|Parse public key from certificate|Checking if application context is starter or not|Set Variable|Retrieve Variable|Do the encryption and decryption on data|PublicKey to String conversion|Post channel collection API for Minimal Mock Transfer Request flow)" || rc=$?
   # C: the AMS segment, when the last up started ams-mifosx and WireMock
   if grep -qx 'WITH_FINERACT=1' run/stack.env 2>/dev/null; then
