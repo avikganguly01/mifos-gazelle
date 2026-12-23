@@ -43,6 +43,7 @@ sudo ./setup-env.sh -e local -u $USER
 | [OpenG2P](docs/OpenG2P/OPENG2P.md) | Deploy OpenG2P G2P payments (commons, PBMS, social-registry, SPAR, g2p-bridge), the step-by-step bulk disbursement demo, and building OpenG2P images |
 | [OpenSPP](docs/OPENSPP.md) | Deploy OpenSPP2 (Odoo 19) social registry: quick start, configuration, first steps and the agri demo |
 | [Local Development](docs/LOCALDEV.md) | hostPath mounts for iterating on Payment Hub EE code |
+| [Lite edition (no Kubernetes)](src/deployer/lite/README.md) | Run Payment Hub EE as plain Java processes in about 6 GB, and run its end-to-end tests on a desktop |
 | [vNext Standalone](docs/VNEXT-README.md) | Deploy Mojaloop vNext on its own |
 | [Raspberry Pi](docs/RASPBERRY-PI-README.md) | Ubuntu setup on Raspberry Pi 5 |
 | [Release Notes](docs/RELEASE-NOTES.md) | v2.0.0 changes and component versions |
