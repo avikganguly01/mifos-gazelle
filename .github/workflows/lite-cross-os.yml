@@ -2,54 +2,50 @@
 name: lite cross-OS
 
 on:
-  workflow_dispatch:
-    inputs:
-      forks_ref:
-        description: Branch of the five service forks to build
-        default: lite
   push:
     branches: [lite]
 
-env:
-  FORKS_REF: ${{ inputs.forks_ref || 'lite' }}   # inputs is empty on push
+permissions: { contents: read }
 
 jobs:
   lite:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      # side by side, so lite's default LITE_REPOS_DIR finds the service forks
+      # side by side, so lite's default LITE_REPOS_DIR finds the service forks; under a folder whose
+      # name has a space, which lite must handle
       - uses: actions/checkout@v4
         with:
-          path: mifos-gazelle
+          path: "ws dir/mifos-gazelle"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-connector-channel
-          ref: ${{ env.FORKS_REF }}
-          path: paymenthub-ee-connector-channel
+          ref: lite
+          path: "ws dir/paymenthub-ee-connector-channel"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-bff
-          ref: ${{ env.FORKS_REF }}
-          path: paymenthub-ee-bff
+          ref: lite
+          path: "ws dir/paymenthub-ee-bff"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-data-pipeline
-          ref: ${{ env.FORKS_REF }}
-          path: paymenthub-ee-data-pipeline
+          ref: lite
+          path: "ws dir/paymenthub-ee-data-pipeline"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-e2e-tests
-          ref: ${{ env.FORKS_REF }}
-          path: paymenthub-ee-e2e-tests
+          ref: lite
+          path: "ws dir/paymenthub-ee-e2e-tests"
       - uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-connector-ams-mifosx
-          ref: ${{ env.FORKS_REF }}
-          path: paymenthub-ee-connector-ams-mifosx
+          ref: lite
+          path: "ws dir/paymenthub-ee-connector-ams-mifosx"
 
       - uses: actions/setup-java@v4
         with:
@@ -71,14 +67,20 @@ jobs:
           brew services start postgresql@16
           until (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; do sleep 1; done
           # Homebrew trusts local connections. The user goes in .env: lite.properties overrides the environment.
-          echo "LITE_PG_USER=$(whoami)" > mifos-gazelle/src/deployer/lite/.env
+          echo "LITE_PG_USER=$(whoami)" > "ws dir/mifos-gazelle/src/deployer/lite/.env"
           echo "LITE_PG_PASSWORD=unused" >> "$GITHUB_ENV"
 
-      - name: Up, test, status, down
-        run: cd mifos-gazelle/src/deployer/lite && ./lite.sh up --with-fineract && ./lite.sh test && ./lite.sh status && ./lite.sh down
+      - name: buildSrc tests, process control
+        working-directory: ws dir/mifos-gazelle/src/deployer/lite
+        run: ./gradlew --no-daemon -p buildSrc test && bash tests/process_control_test.sh
+
+      # unit after down: data-pipeline's zeebe-ops test binds port 5000, which the importer holds
+      - name: Up, test, status, down, unit
+        working-directory: ws dir/mifos-gazelle/src/deployer/lite
+        run: ./lite.sh up --with-fineract && ./lite.sh test && ./lite.sh status && ./lite.sh down && ./lite.sh unit
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: lite-logs-${{ matrix.os }}
-          path: mifos-gazelle/src/deployer/lite/logs/
+          path: ws dir/mifos-gazelle/src/deployer/lite/logs/
