@@ -2,6 +2,10 @@ datasource:
   common:
     subprotocol: postgresql
     driverclass_name: org.postgresql.Driver
+# TenantsService logs every tenant's connection properties at INFO, schema_password in clear text
+logging:
+  level:
+    org.mifos.phee.operator.tenants.TenantsService: WARN
 # no cloud.aws.enabled: false here. AwsFileTransferImpl always needs the AmazonS3 bean that flag removes;
 # the packaged default builds the client without a network call
 # The ${LITE_PG_*} placeholders are filled from the environment lite.sh passes. Spring binds a list from the one
