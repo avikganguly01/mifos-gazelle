@@ -150,7 +150,7 @@ cmd_up() {
   esac
   load_settings
   if [ -z "${LITE_PG_PASSWORD:-}" ]; then echo "LITE_PG_PASSWORD is not set (put it in .env)"; return 1; fi
-  ver="$(java -version 2>&1 | sed -nE '1s/.*version "([^"]*)".*/\1/p' || true)"
+  ver="$(java -version 2>&1 | sed -nE 's/.*version "([^"]*)".*/\1/p' | head -n 1 || true)"
   if [ "${ver%%.*}" != "21" ]; then echo "java 21 is required, java -version reports ${ver:-nothing}"; return 1; fi
   for n in $KNOWN; do
     total=$((total + 1))
