@@ -374,7 +374,7 @@ cmd_status() {
 run_suite() {
   local tier="$1" e2e="$LITE_REPOS_DIR/paymenthub-ee-e2e-tests" code=0
   shift
-  rm -f "$e2e/integration-test/build/cucumber.xml" "logs/cucumber-$tier.xml"
+  rm -f "$e2e/integration-test/build/cucumber.xml"
   # --rerun: Gradle would otherwise skip a test task it considers up to date
   "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$@" || code=$?
   cp "$e2e/integration-test/build/cucumber.xml" "logs/cucumber-$tier.xml" 2>/dev/null || true
@@ -385,6 +385,8 @@ cmd_test() {
   local running total rc=0
   read -r running total <<<"$(count_running)"
   if [ "$running" -ne "$total" ]; then echo "stack is down: ./lite.sh up first"; return 1; fi
+  # no result file from an earlier test call survives, whichever runs this call makes
+  rm -f logs/cucumber-*.xml
   load_settings
   # every placeholder in the suite's integration-test application.yaml whose default host is a lite process
   export CHANNEL_CONNECTOR_CONTACTPOINT="http://localhost:$LITE_PORT_CHANNEL" CHANNEL_BASE_URL="http://localhost:$LITE_PORT_CHANNEL" \
