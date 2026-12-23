@@ -156,7 +156,7 @@ count_running() {
 }
 
 cmd_up() {
-  local fin="" wf=0 p j ver busy running=0 total=0
+  local fin="" wf=0 n p j ver busy running=0 total=0
   case "${1:-}" in
     "") ;;
     --with-fineract) fin=-PwithFineract; wf=1; KNOWN="${KNOWN% ams-mifosx wiremock} ams-mifosx wiremock" ;;
@@ -172,8 +172,11 @@ cmd_up() {
   read -r running total <<<"$(count_running)"
   if [ "$running" -eq "$total" ]; then echo "already up (./lite.sh status)"; return 0; fi
   if [ "$running" -gt 0 ]; then echo "partly running: ./lite.sh down first"; return 1; fi
-  # none runs, so any pid file is stale: a failed up's trap must not kill a reused PID
-  rm -f run/*.pid
+  # a pid file whose process is gone is stale: a failed up's trap must not kill a reused PID. Checked per
+  # service, so an ams-mifosx or WireMock left by an earlier --with-fineract up keeps its file for down
+  for n in kafka zeebe ops-app importer-rdbms channel mock-payment-schema ams-mifosx wiremock; do
+    is_running "$n" || rm -f "run/$n.pid"
+  done
   # nothing runs, so this up's flag decides the list (run/stack.env may name a stopped --with-fineract stack)
   if [ "$wf" = 0 ]; then KNOWN="${KNOWN% ams-mifosx wiremock}"; fi
 
@@ -432,7 +435,7 @@ cmd_unit() {
   load_settings
   read -r running total <<<"$(count_running)"
   if [ "$running" -gt 0 ] || port_open 5000; then
-    echo "unit needs the stack down and port 5000 free (data-pipeline's zeebe-ops test binds it): ./lite.sh down first"; return 1
+    echo "unit needs the stack down and port 5000 free (data-pipeline's zeebe-ops test binds it): ./lite.sh down first (if the stack is down, another program holds 5000)"; return 1
   fi
   # ponytail: no OPS_APP_PG_TEST_* here; ops-app's MigrationParityTest also needs MySQL, which tier A lacks, so it skips
   LITE_UNIT_EXCLUDES="$(native_path "$LITE_DIR/unit-excludes.txt")"

@@ -15,10 +15,11 @@ no backups, and Zeebe 8.2 no longer gets security patches.
 in channel's memory, not in Redis:
 
 - A channel restart loses them. A client that retries after a restart can start a second transfer, where
-  Redis would answer 409.
+  Redis would replay the first response (or answer 409 while the first request is still pending).
 - Claims are not shared between channel instances, so run one channel only.
 - A single claim cannot be deleted. Where channel's `IdInterceptor` says to delete the key of a stuck
-  claim, the remedy on lite is a restart, which drops every claim.
+  claim, on lite you check that the transfer did not start and then restart channel, which drops every
+  claim, or wait for the claim to expire after `redis.idempotency.pendingTimeout` (24 h).
 - `up --with-fineract` turns duplicate protection off for `/channel/gsma/transaction`: run C's tests send
   the same `X-CorrelationID` on every GSMA call, so channel would answer later scenarios with the first
   one's stored reply and start no workflow.
@@ -164,8 +165,9 @@ port. **`lite.properties` key**: where you change it.
 `up` refuses to start when a port it will use is taken, and names the port.
 
 Ports 5000, 5002 and 5003 listen on all network interfaces, because configuration cannot move them: the
-importer's health server, and the Camel REST ports of ams-mifosx and channel. Every other port listens on
-loopback (127.0.0.1) only.
+importer's health server, and the Camel REST ports of ams-mifosx and channel. Every other port lite opens listens on
+loopback (127.0.0.1) only. The test suite's callback server (53013) listens on all interfaces while `test`
+runs.
 
 ## Tenants
 
@@ -276,8 +278,8 @@ Every failure from the port check onwards also prints `up failed, stopping what 
 dead-letter topic. This is upstream importer behaviour and does not affect the tests.
 
 **macOS: port 5000.** The AirPlay Receiver listens on port 5000, which the importer needs for its
-hard-coded health port, so `up` stops with `port 5000 is in use by another program`, and `unit` fails the
-same way. Turn AirPlay Receiver off in System Settings, under General → AirDrop & Handoff.
+hard-coded health port, so `up` stops with `port 5000 is in use by another program`, and `unit` refuses
+too. Turn AirPlay Receiver off in System Settings, under General → AirDrop & Handoff.
 
 **Windows: `down` force-kills,** with `taskkill /F`. Afterwards `tasklist //FI "IMAGENAME eq java.exe"`
 should list none of lite's processes (write `//FI` in Git Bash, which would rewrite `/FI` as a path).
