@@ -8,10 +8,10 @@ on:
         description: Branch of the five service forks to build
         default: lite
   push:
-    branches: [lite]
+    branches: [local-07-cross-os-ci]
 
 env:
-  FORKS_REF: ${{ inputs.forks_ref || 'lite' }}   # inputs is empty on push
+  FORKS_REF: ${{ inputs.forks_ref || 'lite-local' }}   # inputs is empty on push
 
 jobs:
   lite:
