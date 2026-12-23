@@ -22,8 +22,9 @@ services.each { name ->
 gradle.ext.requireRepo = { String name ->
     def dir = new File(reposDir, name)
     if (!dir.isDirectory()) {
-        throw new GradleException("Missing checkout ${dir.path.replace('\\', '/')}. Clone it: " +
-            "git clone https://github.com/avikganguly01/${name} ${dir.path.replace('\\', '/')} && " +
-            "git -C ${dir.path.replace('\\', '/')} checkout ${gradleProps.getProperty('ref.' + name)}")
+        def path = dir.path.replace('\\', '/')
+        // the README's clone form: LF line ends, quoted paths
+        throw new GradleException("Missing checkout ${path}. Clone it: git clone -c core.autocrlf=false " +
+            "--branch ${gradleProps.getProperty('ref.' + name)} \"https://github.com/avikganguly01/${name}.git\" \"${path}\"")
     }
 }
