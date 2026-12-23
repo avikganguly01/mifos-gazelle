@@ -56,6 +56,35 @@ tasks.register('liteExporter') {
     }
 }
 
+// jar name in build/lite/jars -> [included build, module ('' = root)]; every bootJar archive is build/libs/app.jar
+def serviceJars = [
+    'channel'            : ['paymenthub-ee-connector-channel', ''],
+    'ops-app'            : ['paymenthub-ee-bff', ''],
+    'importer-rdbms'     : ['paymenthub-ee-data-pipeline', 'importer-rdbms'],
+    'mock-payment-schema': ['paymenthub-ee-e2e-tests', 'mock-payment-schema'],
+] + (project.hasProperty('withFineract') ? ['ams-mifosx': ['paymenthub-ee-connector-ams-mifosx', '']] : [:])
+
+tasks.register('liteJars') {
+    doFirst { serviceJars.values().each { gradle.requireRepo(it[0]) } }
+    if (serviceJars.values().any { gradle.missingRepos.contains(it[0]) }) {
+        outputs.upToDateWhen { false }   // as liteExporter: doFirst raises the clear error every run
+        return
+    }
+    def copies = serviceJars.collectEntries { name, src ->
+        def build = gradle.includedBuild(src[0])
+        dependsOn build.task(src[1] ? ":${src[1]}:bootJar" : ':bootJar')
+        [(new File(new File(build.projectDir, src[1]), 'build/libs/app.jar')): layout.buildDirectory.file("lite/jars/${name}.jar").get().asFile]
+    }
+    inputs.files copies.keySet()
+    outputs.files copies.values()
+    doLast {
+        copies.each { from, to ->
+            to.parentFile.mkdirs()
+            java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
 tasks.register('liteManifest') {
     dependsOn 'liteInfra', 'liteExporter'
     def manifest = layout.buildDirectory.file('lite/manifest.env')
@@ -66,7 +95,12 @@ tasks.register('liteManifest') {
         manifest.get().asFile.parentFile.mkdirs()
         manifest.get().asFile.text = "ZEEBE_HOME=${p(b.dir('infra/zeebe').get())}\n" +
             "KAFKA_LIBS=${p(b.dir('infra/kafka/libs').get())}\n" +
-            "EXPORTER_JAR=${p(b.file('lite/jars/exporter.jar').get())}\n"
+            "EXPORTER_JAR=${p(b.file('lite/jars/exporter.jar').get())}\n" +
+            "JAR_CHANNEL=${p(b.file('lite/jars/channel.jar').get())}\n" +
+            "JAR_OPS_APP=${p(b.file('lite/jars/ops-app.jar').get())}\n" +
+            "JAR_IMPORTER=${p(b.file('lite/jars/importer-rdbms.jar').get())}\n" +
+            "JAR_MOCK=${p(b.file('lite/jars/mock-payment-schema.jar').get())}\n" +
+            "JAR_AMS=${p(b.file('lite/jars/ams-mifosx.jar').get())}\n"
     }
 }
 
