@@ -386,14 +386,18 @@ cmd_test() {
   export CHANNEL_CONNECTOR_CONTACTPOINT="http://localhost:$LITE_PORT_CHANNEL" CHANNEL_BASE_URL="http://localhost:$LITE_PORT_CHANNEL" \
     OPERATIONS_APP_CONTACTPOINT="http://localhost:$LITE_PORT_OPS_APP" OPERATIONS_APP_DPG_CONTACTPOINT="http://localhost:$LITE_PORT_OPS_APP" \
     MOCK_PAYMENT_SCHEMA_CONTACTPOINT="http://localhost:$LITE_PORT_MOCK" \
-    AMS_BASE_URL="http://localhost:$LITE_PORT_AMS" AMS_MIFOS_MOCK_BASE_URL="http://localhost:$LITE_PORT_AMS" \
+    AMS_BASE_URL="http://localhost:$LITE_PORT_AMS_CAMEL" AMS_MIFOS_MOCK_BASE_URL="http://localhost:$LITE_PORT_AMS" \
     FINERACT_BASE_URL="http://localhost:$LITE_PORT_WIREMOCK" CALLBACK_URL="http://localhost:53013"
   if [ -n "${1:-}" ]; then run_suite tags "-Dcucumber.filter.tags=$1"; return; fi
+  # every run goes ahead even if an earlier one failed; the exit status counts them all
+  # B: the money path, first, because it seeds the transfer that GT-001 and GTX-002 read
   run_suite B "-Dcucumber.filter.name=^MFT-001 " || rc=$?
-  # tier C when the last up started ams-mifosx and WireMock; it runs even if tier B failed, the exit status counts both
+  # B2: the @common and @gov reads and validations that need no GovStack service, plus the suite's self-contained checks
+  run_suite B2 "-Dcucumber.filter.name=^(GT-001 |GTX-001 |GTX-002 |MS-001 |MS-002 |TS-001 |TS-002 |ECV-00[1-4] |Parse X\.509 Certificate|Parse public key from certificate|Checking if application context is starter or not|Set Variable|Retrieve Variable|Do the encryption and decryption on data|PublicKey to String conversion)" || rc=$?
+  # C: the AMS segment, when the last up started ams-mifosx and WireMock
   if grep -qx 'WITH_FINERACT=1' run/stack.env 2>/dev/null; then
     run_suite C -Dcucumber.filter.tags=@amsIntegration \
-      "-Dcucumber.filter.name=^(Savings account Creation Test|Loan account Creation Test|AMS Mifos Deposit Mock API Call Test|AMS Mifos Loan Repayment Mock API Call Test)" || rc=$?
+      "-Dcucumber.filter.name=^(Savings account Creation Test|Loan account Creation Test|AMS Mifos Deposit Mock API Call Test|AMS Mifos Loan Repayment Mock API Call Test|Savings account Status Test|Savings account Name Test)" || rc=$?
   fi
   return "$rc"
 }

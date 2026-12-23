@@ -23,6 +23,18 @@ bpmns:
     - id: "gorilla"
       flows:
         payment-transfer: "minimal_mock_fund_transfer-{dfspid}"
+        outbound-transfer-request: "minimal_mock_transfer_request-{dfspid}"
     - id: "wakanda"
       flows:
         payment-transfer: "minimal_mock_fund_transfer-{dfspid}"
+        outbound-transfer-request: "minimal_mock_transfer_request-{dfspid}"
+# dummy values: txnState reads the tenant's client even with operations auth off (TxnStateService.java:50)
+identity:
+  channel:
+    clients:
+      - { tenant: gorilla, clientId: lite, clientSecret: lite }
+      - { tenant: wakanda, clientId: lite, clientSecret: lite }
+# ops-app (Spring 6) does not match the trailing slash of the packaged "/transactionRequests/?"
+operations:
+  endpoint:
+    transactionReq: "/transactionRequests?"

@@ -1,0 +1,70 @@
+{
+  "mappings": [
+    {
+      "scenarioName": "sav",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/fineract-provider/api/v1/interoperation/accounts/.*"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "clientId": "1",
+          "currency": "USD",
+          "accountBalance": 0,
+          "availableBalance": 0,
+          "status": "SUBMITTED_AND_PENDING_APPROVAL",
+          "subStatus": "NONE"
+        }
+      }
+    },
+    {
+      "scenarioName": "sav",
+      "requiredScenarioState": "approved",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/fineract-provider/api/v1/interoperation/accounts/.*"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "clientId": "1",
+          "currency": "USD",
+          "accountBalance": 0,
+          "availableBalance": 0,
+          "status": "APPROVED",
+          "subStatus": "NONE"
+        }
+      }
+    },
+    {
+      "scenarioName": "sav",
+      "requiredScenarioState": "active",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/fineract-provider/api/v1/interoperation/accounts/.*"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "clientId": "1",
+          "currency": "USD",
+          "accountBalance": 0,
+          "availableBalance": 0,
+          "status": "ACTIVE",
+          "subStatus": "NONE"
+        }
+      }
+    }
+  ]
+}
