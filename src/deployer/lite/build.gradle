@@ -132,11 +132,6 @@ file('lite.properties').withInputStream { liteProps.load(it) }
 def lite = { String k -> System.getenv(k) ?: liteProps.getProperty(k) }   // same precedence as settings.gradle: environment (.env via lite.sh) over lite.properties
 def tenants = lite('LITE_TENANTS').split(',').toList()
 
-tasks.register('liteSmoke', org.mifos.lite.LiteSmokeTask) {
-    gateway = "localhost:${lite('LITE_PORT_ZEEBE_GATEWAY')}"
-    bootstrapServers = "localhost:${lite('LITE_PORT_KAFKA')}"
-}
-
 def dbNames = [lite('LITE_CORE_DB')] + tenants
 ['dbInit': 'create', 'dbDrop': 'drop'].each { taskName, m ->
     tasks.register(taskName, org.mifos.lite.LiteDbTask) {

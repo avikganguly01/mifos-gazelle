@@ -34,7 +34,6 @@ public abstract class LiteDbTask extends DefaultTask {
         }
         List<String> names = getNames().get();
         try (Connection admin = DriverManager.getConnection(getUrl().get(), getUser().get(), password)) {
-            admin.setAutoCommit(true);
             if ("create".equals(getMode().get())) {
                 List<String> created = LiteDb.create(admin, names);
                 for (String n : names) {
