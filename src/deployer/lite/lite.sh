@@ -23,6 +23,8 @@ load_settings() {
   # shellcheck disable=SC1091
   if [ -f "$LITE_DIR/.env" ]; then source "$LITE_DIR/.env"; fi
   set +a
+  # the password reaches only the processes that use it (dbInit/dbDrop, ops-app, importer-rdbms), each by name
+  export -n LITE_PG_PASSWORD
 }
 
 # Image name of a PID ("java.exe" / "java"); empty when the PID does not exist.
@@ -154,7 +156,7 @@ count_running() {
 }
 
 cmd_up() {
-  local fin="" wf=0 n p ver busy running=0 total=0
+  local fin="" wf=0 p j ver busy running=0 total=0
   case "${1:-}" in
     "") ;;
     --with-fineract) fin=-PwithFineract; wf=1; KNOWN="${KNOWN% ams-mifosx wiremock} ams-mifosx wiremock" ;;
@@ -162,11 +164,16 @@ cmd_up() {
   esac
   load_settings
   if [ -z "${LITE_PG_PASSWORD:-}" ]; then echo "LITE_PG_PASSWORD is not set (put it in .env)"; return 1; fi
-  ver="$(java -version 2>&1 | sed -nE 's/.*version "([^"]*)".*/\1/p' | head -n 1 || true)"
-  if [ "${ver%%.*}" != "21" ]; then echo "java 21 is required, java -version reports ${ver:-nothing}"; return 1; fi
+  # gradlew runs on JAVA_HOME, the services on PATH's java
+  for j in java ${JAVA_HOME:+"$JAVA_HOME/bin/java"}; do
+    ver="$("$j" -version 2>&1 | sed -nE 's/.*version "([^"]*)".*/\1/p' | head -n 1 || true)"
+    if [ "${ver%%.*}" != "21" ]; then echo "java 21 is required, $j -version reports ${ver:-nothing}"; return 1; fi
+  done
   read -r running total <<<"$(count_running)"
   if [ "$running" -eq "$total" ]; then echo "already up (./lite.sh status)"; return 0; fi
   if [ "$running" -gt 0 ]; then echo "partly running: ./lite.sh down first"; return 1; fi
+  # none runs, so any pid file is stale: a failed up's trap must not kill a reused PID
+  rm -f run/*.pid
   # nothing runs, so this up's flag decides the list (run/stack.env may name a stopped --with-fineract stack)
   if [ "$wf" = 0 ]; then KNOWN="${KNOWN% ams-mifosx wiremock}"; fi
 
@@ -177,14 +184,14 @@ cmd_up() {
   # (9600, 5000, the channel actuator) too, where a squatter would otherwise answer the health check.
   # Probed in parallel: on Windows a closed port takes about 2 s to refuse a connection.
   busy="$(for p in "$LITE_PORT_KAFKA" "$LITE_PORT_KAFKA_CONTROLLER" "$LITE_PORT_ZEEBE_GATEWAY" "$LITE_PORT_ZEEBE_COMMAND" \
-    "$LITE_PORT_ZEEBE_INTERNAL" "$LITE_PORT_ZEEBE_MONITORING" "$LITE_PORT_OPS_APP" "$LITE_PORT_IMPORTER" 5000 \
+    "$LITE_PORT_ZEEBE_INTERNAL" "$LITE_PORT_ZEEBE_MONITORING" "$LITE_PORT_OPS_APP" 5000 \
     "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_CHANNEL_CAMEL" "$LITE_PORT_MOCK" \
     ${fin:+$LITE_PORT_AMS $LITE_PORT_AMS_CAMEL $LITE_PORT_WIREMOCK}; do
     (if port_open "$p"; then echo "$p"; fi) &
   done; wait)"
   for p in $busy; do echo "port $p is in use by another program"; done
   [ -z "$busy" ] || return 1
-  ./gradlew --no-daemon liteManifest liteJars dbInit ${fin:+"$fin"}
+  LITE_PG_PASSWORD="$LITE_PG_PASSWORD" ./gradlew --no-daemon liteManifest liteJars dbInit ${fin:+"$fin"}
   # shellcheck disable=SC1091
   while IFS='=' read -r k v; do export "$k=$v"; done < build/lite/manifest.env
 
@@ -239,7 +246,7 @@ cmd_up() {
   SECONDS=0
   start_process ops-app "$LITE_PORT_OPS_APP" "FINERACT_DATASOURCE_CORE_PASSWORD=$LITE_PG_PASSWORD" -- "${SPRING_JVM[@]}" \
     -jar "$JAR_OPS_APP" "--spring.config.additional-location=file:$LITE_DIR/config/ops-app.yml" \
-    "--server.port=$LITE_PORT_OPS_APP" "--tenants=$LITE_TENANTS" \
+    "--server.port=$LITE_PORT_OPS_APP" --server.address=127.0.0.1 "--tenants=$LITE_TENANTS" \
     "--fineract.datasource.core.host=$LITE_PG_HOST" "--fineract.datasource.core.port=$LITE_PG_PORT" \
     "--fineract.datasource.core.username=$LITE_PG_USER" "--fineract.datasource.core.schema=$LITE_CORE_DB" \
     "--channel-connector.url=http://localhost:$LITE_PORT_CHANNEL"
@@ -251,12 +258,12 @@ cmd_up() {
   fi
   echo "ops-app up in ${SECONDS}s"
 
-  # importer-rdbms: config/importer-rdbms.yml reads LITE_PG_* from the environment load_settings exported.
-  # Without the tenants profile the packaged application-tenants.yml stays out. Health is on 5000 (hard-coded).
+  # importer-rdbms: config/importer-rdbms.yml reads LITE_PG_* from the environment; the password is passed to this start only.
+  # Without the tenants profile the packaged application-tenants.yml stays out. It has no web server: its only port is the health server on 5000 (hard-coded, all interfaces).
   SECONDS=0
-  start_process importer-rdbms "$LITE_PORT_IMPORTER" -- "${SPRING_JVM[@]}" \
+  start_process importer-rdbms 5000 "LITE_PG_PASSWORD=$LITE_PG_PASSWORD" -- "${SPRING_JVM[@]}" \
     -jar "$JAR_IMPORTER" "--spring.config.additional-location=file:$LITE_DIR/config/importer-rdbms.yml" \
-    --spring.profiles.active=local "--server.port=$LITE_PORT_IMPORTER" "--kafka.brokers=localhost:$LITE_PORT_KAFKA"
+    --spring.profiles.active=local "--kafka.brokers=localhost:$LITE_PORT_KAFKA"
   wait_http importer-rdbms 5000 /ready "$LITE_TIMEOUT_IMPORTER"
   echo "importer-rdbms up in ${SECONDS}s"
 
@@ -267,7 +274,8 @@ cmd_up() {
   # so the loan scenarios got the savings scenarios' replayed answer and started no workflow
   start_process channel "$LITE_PORT_CHANNEL" -- "${SPRING_JVM[@]}" \
     -jar "$JAR_CHANNEL" "--spring.config.additional-location=file:$LITE_DIR/config/channel.yml" \
-    "--server.port=$LITE_PORT_CHANNEL" "--management.server.port=$LITE_PORT_CHANNEL_ACTUATOR" \
+    "--server.port=$LITE_PORT_CHANNEL" --server.address=127.0.0.1 \
+    "--management.server.port=$LITE_PORT_CHANNEL_ACTUATOR" --management.server.address=127.0.0.1 \
     "--camel.server-port=$LITE_PORT_CHANNEL_CAMEL" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
     "--operations.url=http://localhost:$LITE_PORT_OPS_APP/api/v1" \
     ${fin:+"--redis.idempotency.apiList=/channel/transfer,/channel/collection,/channel/transactionRequest"}
@@ -278,7 +286,7 @@ cmd_up() {
   SECONDS=0
   start_process mock-payment-schema "$LITE_PORT_MOCK" -- "${SPRING_JVM[@]}" \
     -jar "$JAR_MOCK" "--spring.config.additional-location=file:$LITE_DIR/config/mock-payment-schema.yml" \
-    "--server.port=$LITE_PORT_MOCK" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY"
+    "--server.port=$LITE_PORT_MOCK" --server.address=127.0.0.1 "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY"
   wait_http mock-payment-schema "$LITE_PORT_MOCK" /actuator/health "$LITE_TIMEOUT_MOCK"
   echo "mock-payment-schema up in ${SECONDS}s"
 
@@ -287,7 +295,8 @@ cmd_up() {
     SECONDS=0
     start_process ams-mifosx "$LITE_PORT_AMS" AMS_LOCAL_ENABLED=false -- "${SPRING_JVM[@]}" \
       -jar "$JAR_AMS" "--spring.config.additional-location=file:$LITE_DIR/config/ams-mifosx.yml" \
-      --spring.profiles.active=fin12 "--server.port=$LITE_PORT_AMS" "--camel.server-port=$LITE_PORT_AMS_CAMEL" \
+      --spring.profiles.active=fin12 "--server.port=$LITE_PORT_AMS" --server.address=127.0.0.1 \
+      "--camel.server-port=$LITE_PORT_AMS_CAMEL" \
       "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
       "--ams.local.keystore-path=$LITE_DIR/build/lite/tls/keystore.p12"
     wait_http ams-mifosx "$LITE_PORT_AMS" /fineract/actuator/health "$LITE_TIMEOUT_AMS"
@@ -308,10 +317,7 @@ cmd_up() {
 }
 
 cmd_down() {
-  local rc=0 n p managed=" " left=""
-  for n in $KNOWN; do
-    if is_running "$n"; then managed="$managed$(tr -d '\r\n ' <"run/$n.pid") "; fi
-  done
+  local rc=0 n p left=""
   for n in wiremock ams-mifosx mock-payment-schema channel importer-rdbms ops-app zeebe kafka; do
     if ! stop_process "$n"; then echo "$n is still running"; rc=1; fi
   done
@@ -319,7 +325,6 @@ cmd_down() {
   if [ -f run/baseline.pids ]; then
     for p in $(java_pids); do
       grep -qx "$p" run/baseline.pids && continue
-      case "$managed" in *" $p "*) continue ;; esac
       left="$left $p"
     done
     if [ -n "$left" ]; then echo "warning: java started since up is still running:$left"; fi
@@ -333,7 +338,7 @@ cmd_clean() {
   rm -rf run logs data
   if [ "${1:-}" = "--db" ]; then
     load_settings
-    ./gradlew --no-daemon dbDrop
+    LITE_PG_PASSWORD="${LITE_PG_PASSWORD:-}" ./gradlew --no-daemon dbDrop
   fi
 }
 
@@ -345,7 +350,7 @@ cmd_status() {
   for n in $KNOWN; do
     case "$n" in
       kafka) port="$LITE_PORT_KAFKA" ;; zeebe) port="$LITE_PORT_ZEEBE_GATEWAY" ;;
-      ops-app) port="$LITE_PORT_OPS_APP" ;; importer-rdbms) port="$LITE_PORT_IMPORTER" ;;
+      ops-app) port="$LITE_PORT_OPS_APP" ;; importer-rdbms) port=5000 ;;
       channel) port="$LITE_PORT_CHANNEL" ;; mock-payment-schema) port="$LITE_PORT_MOCK" ;;
       ams-mifosx) port="$LITE_PORT_AMS" ;; wiremock) port="$LITE_PORT_WIREMOCK" ;;
     esac
@@ -382,7 +387,7 @@ run_suite() {
 }
 
 cmd_test() {
-  local running total rc=0
+  local running total rc=0 f
   read -r running total <<<"$(count_running)"
   if [ "$running" -ne "$total" ]; then echo "stack is down: ./lite.sh up first"; return 1; fi
   # no result file from an earlier test call survives, whichever runs this call makes
@@ -408,6 +413,10 @@ cmd_test() {
     run_suite C -Dcucumber.filter.tags=@amsIntegration \
       "-Dcucumber.filter.name=^(Savings account Creation Test|Loan account Creation Test|AMS Mifos Deposit Mock API Call Test|AMS Mifos Loan Repayment Mock API Call Test|Savings account Status Test|Savings account Name Test)" || rc=$?
   fi
+  # B2 is a hand-kept name list: a renamed scenario drops out silently, so print every run's count
+  for f in logs/cucumber-*.xml; do
+    [ -f "$f" ] && echo "$f:$(grep -m 1 -o '<testsuite [^>]*' "$f" | grep -oE ' (tests|failures|errors|skipped)="[0-9]+"' | tr -d '\n"')"
+  done
   return "$rc"
 }
 
@@ -419,10 +428,12 @@ sum_results() {
 }
 
 cmd_unit() {
-  local r dir task root code rc=0 rows="" t f e s
+  local r dir task root code rc=0 rows="" t f e s running total
   load_settings
-  # tier A needs no database: keep the password out of every Gradle and test JVM
-  unset LITE_PG_PASSWORD
+  read -r running total <<<"$(count_running)"
+  if [ "$running" -gt 0 ] || port_open 5000; then
+    echo "unit needs the stack down and port 5000 free (data-pipeline's zeebe-ops test binds it): ./lite.sh down first"; return 1
+  fi
   # ponytail: no OPS_APP_PG_TEST_* here; ops-app's MigrationParityTest also needs MySQL, which tier A lacks, so it skips
   LITE_UNIT_EXCLUDES="$(native_path "$LITE_DIR/unit-excludes.txt")"
   export LITE_UNIT_EXCLUDES
