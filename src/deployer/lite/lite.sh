@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PH-EE Lite entry point: up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION]
+# PH-EE Lite entry point: up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION] | unit
 # With LITE_SOURCE_ONLY=1, sourcing this file only defines the functions.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -357,6 +357,38 @@ cmd_test() {
   "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$filter"
 }
 
+# prints "tests failures errors skipped" summed over the JUnit XML files under $1
+sum_results() {
+  find "$1" -path '*/build/test-results/test/TEST-*.xml' -exec grep -h -m 1 '<testsuite ' {} + |
+    awk '{ for (i = 1; i <= NF; i++) if (split($i, kv, "=") == 2) { gsub(/[">]/, "", kv[2]); v[kv[1]] += kv[2] } }
+      END { printf "%d %d %d %d\n", v["tests"], v["failures"], v["errors"], v["skipped"] }'
+}
+
+cmd_unit() {
+  local r dir task root code rc=0 rows="" t f e s
+  load_settings
+  # tier A needs no database: keep the password out of every Gradle and test JVM
+  unset LITE_PG_PASSWORD
+  # ponytail: no OPS_APP_PG_TEST_* here; ops-app's MigrationParityTest also needs MySQL, which tier A lacks, so it skips
+  LITE_UNIT_EXCLUDES="$(native_path "$LITE_DIR/unit-excludes.txt")"
+  export LITE_UNIT_EXCLUDES
+  for r in paymenthub-ee-connector-channel paymenthub-ee-bff paymenthub-ee-data-pipeline \
+    paymenthub-ee-e2e-tests paymenthub-ee-connector-ams-mifosx; do
+    dir="$LITE_REPOS_DIR/$r"
+    if [ ! -d "$dir" ]; then rows="$rows$(printf '%-36s no checkout at %s, skipped' "$r" "$dir")"$'\n'; continue; fi
+    task=test root="$dir"
+    if [ "$r" = paymenthub-ee-e2e-tests ]; then task=:mock-payment-schema:test root="$dir/mock-payment-schema"; fi
+    code=0
+    (cd "$dir" && ./gradlew --no-daemon --continue --init-script "$(native_path "$LITE_DIR/unit-excludes.gradle")" "$task") || code=$?
+    read -r t f e s <<<"$(sum_results "$root")"
+    if [ "$code" -ne 0 ] || [ $((f + e)) -gt 0 ]; then rc=1; fi
+    rows="$rows$(printf '%-36s %6s %8s %6s %7s' "$r" "$t" "$f" "$e" "$s")$([ "$code" -eq 0 ] || echo "  (gradle exit $code)")"$'\n'
+  done
+  printf '%-36s %6s %8s %6s %7s\n' REPO TESTS FAILURES ERRORS SKIPPED
+  printf '%s' "$rows"
+  return "$rc"
+}
+
 cmd_logs() {
   local name="${1:-}" n
   for n in $KNOWN; do
@@ -374,7 +406,8 @@ main() {
     logs) cmd_logs "${2:-}" ;;
     clean) cmd_clean "${2:-}" ;;
     test) cmd_test "${2:-}" ;;
-    *) echo "usage: lite.sh up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION]"; return 1 ;;
+    unit) cmd_unit ;;
+    *) echo "usage: lite.sh up [--with-fineract] | down | status | logs <name> | clean [--db] | test [TAG_EXPRESSION] | unit"; return 1 ;;
   esac
 }
 

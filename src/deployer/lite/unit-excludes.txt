@@ -1,0 +1,1 @@
+# Tests `lite.sh unit` skips: <rootProject.name>|<test class or method pattern>|<reason>
