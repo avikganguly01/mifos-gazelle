@@ -1,0 +1,23 @@
+dfspids: "gorilla,wakanda"
+# copied from the greenbank entry of ams-mifosx's application-bb.yml, name changed; mifos/password is the
+# upstream stub login, not a secret. lite drops the bb profile, so this is the only tenant list.
+ams:
+  local:
+    tenants:
+      - name: "gorilla"
+        user: mifos
+        password: password
+        authtype: basic
+        fspId: payerfsp
+      - name: "wakanda"
+        user: mifos
+        password: password
+        authtype: basic
+        fspId: payerfsp
+# the built-in Fineract stub answers on ams-mifosx's own port, so follow LITE_PORT_AMS (fin12 hard-codes 7070)
+mock-service:
+  local:
+    loan:
+      host: http://localhost:${server.port}
+    interop:
+      host: http://localhost:${server.port}

@@ -6,6 +6,7 @@ configurations {
         // Kafka 3.9's caffeine publishes an external and a shadowed variant: pick the plain one
         attributes { attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL)) }
     }
+    wiremock
 }
 
 def kafkaRuntimeVersion = System.getProperty('os.name').startsWith('Windows') ? kafkaVersionWindows : kafkaVersion
@@ -16,6 +17,8 @@ dependencies {
     // Kafka's own pom ships no logging binding; versions are those of Kafka 3.5.1's gradle/dependencies.gradle
     kafkaRuntime "org.slf4j:slf4j-reload4j:1.7.36"
     kafkaRuntime "ch.qos.reload4j:reload4j:1.2.25"
+    // the standalone (shaded) jar, as e2e-tests uses: it carries its own Jetty and Jackson
+    wiremock "org.wiremock:wiremock-standalone:${wiremockVersion}"
 }
 
 tasks.register('liteInfraZeebe', Sync) {
@@ -63,6 +66,9 @@ def serviceJars = [
     'importer-rdbms'     : ['paymenthub-ee-data-pipeline', 'importer-rdbms'],
     'mock-payment-schema': ['paymenthub-ee-e2e-tests', 'mock-payment-schema'],
 ] + (project.hasProperty('withFineract') ? ['ams-mifosx': ['paymenthub-ee-connector-ams-mifosx', '']] : [:])
+def wiremockJar = layout.buildDirectory.file('lite/jars/wiremock.jar').get().asFile
+// ams-mifosx opens ams.local.keystore-path at startup, stub or not (fin12's sslContextParameters bean, SSLConfig.java:122)
+def keystore = layout.buildDirectory.file('lite/tls/keystore.p12').get().asFile
 
 tasks.register('liteJars') {
     doFirst { serviceJars.values().each { gradle.requireRepo(it[0]) } }
@@ -77,10 +83,26 @@ tasks.register('liteJars') {
     }
     inputs.files copies.keySet()
     outputs.files copies.values()
+    if (project.hasProperty('withFineract')) {
+        inputs.files configurations.wiremock
+        outputs.files wiremockJar, keystore
+    }
     doLast {
         copies.each { from, to ->
             to.parentFile.mkdirs()
             java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        if (project.hasProperty('withFineract')) {
+            java.nio.file.Files.copy(configurations.wiremock.singleFile.toPath(), wiremockJar.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            if (!keystore.exists()) {
+                keystore.parentFile.mkdirs()
+                // changeit is ams-mifosx's own default (application-fin12.yml), not a secret
+                project.exec {
+                    commandLine new File(System.getProperty('java.home'), 'bin/keytool').path, '-genkeypair', '-alias', 'lite',
+                        '-keyalg', 'RSA', '-keystore', keystore.path, '-storetype', 'PKCS12', '-storepass', 'changeit',
+                        '-keypass', 'changeit', '-dname', 'CN=localhost', '-validity', '3650'
+                }
+            }
         }
     }
 }
@@ -100,7 +122,8 @@ tasks.register('liteManifest') {
             "JAR_OPS_APP=${p(b.file('lite/jars/ops-app.jar').get())}\n" +
             "JAR_IMPORTER=${p(b.file('lite/jars/importer-rdbms.jar').get())}\n" +
             "JAR_MOCK=${p(b.file('lite/jars/mock-payment-schema.jar').get())}\n" +
-            "JAR_AMS=${p(b.file('lite/jars/ams-mifosx.jar').get())}\n"
+            "JAR_AMS=${p(b.file('lite/jars/ams-mifosx.jar').get())}\n" +
+            "WIREMOCK_JAR=${p(b.file('lite/jars/wiremock.jar').get())}\n"
     }
 }
 

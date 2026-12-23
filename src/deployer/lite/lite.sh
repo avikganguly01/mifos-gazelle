@@ -138,6 +138,8 @@ java_pids() {
 # ---- commands ----------------------------------------------------------------
 
 KNOWN="kafka zeebe ops-app importer-rdbms channel mock-payment-schema"
+# ams-mifosx and wiremock count when run/stack.env says the last up started them; cmd_up decides for itself
+if grep -qx 'WITH_FINERACT=1' run/stack.env 2>/dev/null; then KNOWN="$KNOWN ams-mifosx wiremock"; fi
 # Gazelle's own flags for every Spring service (paymenthub-ee-connector-channel.yaml:157)
 SPRING_JVM=(-Xms128m -Xmx256m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=128m)
 
@@ -155,7 +157,7 @@ cmd_up() {
   local fin="" wf=0 n p ver busy running=0 total=0
   case "${1:-}" in
     "") ;;
-    --with-fineract) fin=-PwithFineract; wf=1 ;;
+    --with-fineract) fin=-PwithFineract; wf=1; KNOWN="${KNOWN% ams-mifosx wiremock} ams-mifosx wiremock" ;;
     *) echo "unknown option '$1'; usage: lite.sh up [--with-fineract]"; return 1 ;;
   esac
   load_settings
@@ -165,6 +167,8 @@ cmd_up() {
   read -r running total <<<"$(count_running)"
   if [ "$running" -eq "$total" ]; then echo "already up (./lite.sh status)"; return 0; fi
   if [ "$running" -gt 0 ]; then echo "partly running: ./lite.sh down first"; return 1; fi
+  # nothing runs, so this up's flag decides the list (run/stack.env may name a stopped --with-fineract stack)
+  if [ "$wf" = 0 ]; then KNOWN="${KNOWN% ams-mifosx wiremock}"; fi
 
   # from here on a failed step stops whatever started (the trap is cleared at the end of a good up)
   trap 'echo "up failed, stopping what started"; cmd_down' EXIT
@@ -174,7 +178,8 @@ cmd_up() {
   # Probed in parallel: on Windows a closed port takes about 2 s to refuse a connection.
   busy="$(for p in "$LITE_PORT_KAFKA" "$LITE_PORT_KAFKA_CONTROLLER" "$LITE_PORT_ZEEBE_GATEWAY" "$LITE_PORT_ZEEBE_COMMAND" \
     "$LITE_PORT_ZEEBE_INTERNAL" "$LITE_PORT_ZEEBE_MONITORING" "$LITE_PORT_OPS_APP" "$LITE_PORT_IMPORTER" 5000 \
-    "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_CHANNEL_CAMEL" "$LITE_PORT_MOCK"; do
+    "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_CHANNEL_CAMEL" "$LITE_PORT_MOCK" \
+    ${fin:+$LITE_PORT_AMS $LITE_PORT_AMS_CAMEL $LITE_PORT_WIREMOCK}; do
     (if port_open "$p"; then echo "$p"; fi) &
   done; wait)"
   for p in $busy; do echo "port $p is in use by another program"; done
@@ -273,6 +278,25 @@ cmd_up() {
   wait_http mock-payment-schema "$LITE_PORT_MOCK" /actuator/health "$LITE_TIMEOUT_MOCK"
   echo "mock-payment-schema up in ${SECONDS}s"
 
+  if [ "$wf" = 1 ]; then
+    # ams-mifosx on its built-in Fineract stub: AMS_LOCAL_ENABLED=false overrides the fin12 profile's true
+    SECONDS=0
+    start_process ams-mifosx "$LITE_PORT_AMS" AMS_LOCAL_ENABLED=false -- "${SPRING_JVM[@]}" \
+      -jar "$JAR_AMS" "--spring.config.additional-location=file:$LITE_DIR/config/ams-mifosx.yml" \
+      --spring.profiles.active=fin12 "--server.port=$LITE_PORT_AMS" "--camel.server-port=$LITE_PORT_AMS_CAMEL" \
+      "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
+      "--ams.local.keystore-path=$LITE_DIR/build/lite/tls/keystore.p12"
+    wait_http ams-mifosx "$LITE_PORT_AMS" /fineract/actuator/health "$LITE_TIMEOUT_AMS"
+    echo "ams-mifosx up in ${SECONDS}s"
+
+    # WireMock, the Fineract stand-in the suite calls (mappings recorded under stubs/fineract)
+    SECONDS=0
+    start_process wiremock "$LITE_PORT_WIREMOCK" -- -Xmx128m -XX:+UseSerialGC -jar "$WIREMOCK_JAR" \
+      --port "$LITE_PORT_WIREMOCK" --root-dir "$LITE_DIR/stubs/fineract" --disable-banner
+    wait_http wiremock "$LITE_PORT_WIREMOCK" /__admin/health "$LITE_TIMEOUT_WIREMOCK"
+    echo "wiremock up in ${SECONDS}s"
+  fi
+
   ./gradlew --no-daemon deployBpmns ${fin:+"$fin"}
   echo "WITH_FINERACT=$wf" >run/stack.env
   trap - EXIT
@@ -284,7 +308,7 @@ cmd_down() {
   for n in $KNOWN; do
     if is_running "$n"; then managed="$managed$(tr -d '\r\n ' <"run/$n.pid") "; fi
   done
-  for n in mock-payment-schema channel importer-rdbms ops-app zeebe kafka; do
+  for n in wiremock ams-mifosx mock-payment-schema channel importer-rdbms ops-app zeebe kafka; do
     if ! stop_process "$n"; then echo "$n is still running"; rc=1; fi
   done
   # report, never kill, Java started since up that lite.sh does not manage (the test JVM, Gradle, ...)
@@ -319,6 +343,7 @@ cmd_status() {
       kafka) port="$LITE_PORT_KAFKA" ;; zeebe) port="$LITE_PORT_ZEEBE_GATEWAY" ;;
       ops-app) port="$LITE_PORT_OPS_APP" ;; importer-rdbms) port="$LITE_PORT_IMPORTER" ;;
       channel) port="$LITE_PORT_CHANNEL" ;; mock-payment-schema) port="$LITE_PORT_MOCK" ;;
+      ams-mifosx) port="$LITE_PORT_AMS" ;; wiremock) port="$LITE_PORT_WIREMOCK" ;;
     esac
     if is_running "$n"; then
       pid="$(tr -d '\r\n ' <"run/$n.pid")"; mb="$(rss_mb "$pid")"; state=up
