@@ -149,8 +149,8 @@ port. **`lite.properties` key**: where you change it.
 ## Tenants
 
 Lite runs two tenants, `gorilla` and `wakanda` (`LITE_TENANTS=gorilla,wakanda`), each with its own
-PostgreSQL database. ops-app's core database is `lite_tenants`. They are the tenant ids the test suite
-uses: its `application.yaml` maps its aliases to them, for example `paymentbb2` to `gorilla` and
+PostgreSQL database. ops-app's core database is `lite_tenants`. They are two of the tenant ids the test
+suite uses: its `application.yaml` maps aliases to them, for example `paymentbb2` to `gorilla` and
 `payerfsp1` to `wakanda`. On lite, the suite's `rhino` alias also means `gorilla`; `lite.sh test` sets
 that (`TENANTCONFIG_TENANTS_RHINO=gorilla`).
 
@@ -213,7 +213,7 @@ filter:
 what they cover. **When**: when `test` runs it. **Result file**: the run's Cucumber JUnit report; its
 `<testsuite>` line counts `tests`, `failures`, `errors` and `skipped`.
 
-The exact scenario names are the filters in `cmd_test` in `lite.sh`.
+`cmd_test` in `lite.sh` has the scenario-name filters for each run.
 
 Every run goes ahead even when an earlier one failed, and `test` exits non-zero if any run failed. Each
 Gradle run also runs the suite's few plain JUnit tests, which need no stack, so the console counts more
