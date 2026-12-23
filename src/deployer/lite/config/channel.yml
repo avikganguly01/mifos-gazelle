@@ -13,10 +13,6 @@ spring:
 redis:
   idempotency:
     store: memory
-    # without /channel/gsma/transaction: tier C's step definitions send X-CorrelationID 123456789 on every GSMA
-    # call (GSMATransferStepDef.java:360,380), so the loan scenarios got the savings scenarios' replayed answer
-    # and started no workflow
-    apiList: "/channel/transfer,/channel/collection,/channel/transactionRequest"
 dfspids: "gorilla,wakanda"
 bpmns:
   tenants:

@@ -262,11 +262,15 @@ cmd_up() {
 
   # channel
   SECONDS=0
+  # the apiList argument, only with --with-fineract, drops /channel/gsma/transaction from duplicate protection:
+  # tier C's step definitions send X-CorrelationID 123456789 on every GSMA call (GSMATransferStepDef.java:360,380),
+  # so the loan scenarios got the savings scenarios' replayed answer and started no workflow
   start_process channel "$LITE_PORT_CHANNEL" -- "${SPRING_JVM[@]}" \
     -jar "$JAR_CHANNEL" "--spring.config.additional-location=file:$LITE_DIR/config/channel.yml" \
     "--server.port=$LITE_PORT_CHANNEL" "--management.server.port=$LITE_PORT_CHANNEL_ACTUATOR" \
     "--camel.server-port=$LITE_PORT_CHANNEL_CAMEL" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
-    "--operations.url=http://localhost:$LITE_PORT_OPS_APP/api/v1"
+    "--operations.url=http://localhost:$LITE_PORT_OPS_APP/api/v1" \
+    ${fin:+"--redis.idempotency.apiList=/channel/transfer,/channel/collection,/channel/transactionRequest"}
   wait_http channel "$LITE_PORT_CHANNEL_ACTUATOR" /actuator/health "$LITE_TIMEOUT_CHANNEL"
   echo "channel up in ${SECONDS}s"
 
@@ -292,7 +296,7 @@ cmd_up() {
     # WireMock, the Fineract stand-in the suite calls (mappings recorded under stubs/fineract)
     SECONDS=0
     start_process wiremock "$LITE_PORT_WIREMOCK" -- -Xmx128m -XX:+UseSerialGC -jar "$WIREMOCK_JAR" \
-      --port "$LITE_PORT_WIREMOCK" --root-dir "$LITE_DIR/stubs/fineract" --disable-banner
+      --port "$LITE_PORT_WIREMOCK" --bind-address 127.0.0.1 --root-dir "$LITE_DIR/stubs/fineract" --disable-banner
     wait_http wiremock "$LITE_PORT_WIREMOCK" /__admin/health "$LITE_TIMEOUT_WIREMOCK"
     echo "wiremock up in ${SECONDS}s"
   fi
@@ -370,7 +374,7 @@ cmd_status() {
 run_suite() {
   local tier="$1" e2e="$LITE_REPOS_DIR/paymenthub-ee-e2e-tests" code=0
   shift
-  rm -f "$e2e/integration-test/build/cucumber.xml"
+  rm -f "$e2e/integration-test/build/cucumber.xml" "logs/cucumber-$tier.xml"
   # --rerun: Gradle would otherwise skip a test task it considers up to date
   "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$@" || code=$?
   cp "$e2e/integration-test/build/cucumber.xml" "logs/cucumber-$tier.xml" 2>/dev/null || true
