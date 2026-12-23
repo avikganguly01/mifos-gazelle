@@ -46,6 +46,11 @@ jobs:
           repository: avikganguly01/paymenthub-ee-connector-ams-mifosx
           ref: lite
           path: "ws dir/paymenthub-ee-connector-ams-mifosx"
+      - uses: actions/checkout@v4
+        with:
+          repository: avikganguly01/paymenthub-ee-core
+          ref: lite
+          path: "ws dir/paymenthub-ee-core"
 
       - uses: actions/setup-java@v4
         with:

@@ -19,6 +19,15 @@ services.each { name ->
     }
 }
 
+// Core is optional: without a checkout the services take the published core. Its module has another
+// name than its project, so Gradle cannot match the two by itself. The BOM stays the published one.
+def core = new File(reposDir, 'paymenthub-ee-core')
+if (core.isDirectory()) {
+    includeBuild(core) {
+        dependencySubstitution { substitute module('org.mifos:paymenthub-ee-core') using project(':core') }
+    }
+}
+
 gradle.ext.requireRepo = { String name ->
     def dir = new File(reposDir, name)
     if (!dir.isDirectory()) {
