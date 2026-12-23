@@ -64,7 +64,8 @@ Lite builds each service from its own repository. The repositories sit next to t
 ├── paymenthub-ee-bff/                    ops-app
 ├── paymenthub-ee-data-pipeline/          importer-rdbms and the Zeebe Kafka exporter
 ├── paymenthub-ee-e2e-tests/              mock-payment-schema and the test suite
-└── paymenthub-ee-connector-ams-mifosx/   ams-mifosx, only for up --with-fineract
+├── paymenthub-ee-connector-ams-mifosx/   ams-mifosx, only for up --with-fineract
+└── paymenthub-ee-core/                   the library the services share; optional
 ```
 
 - Keep the folder names as shown: lite finds each repository by its name.
@@ -74,16 +75,21 @@ Lite builds each service from its own repository. The repositories sit next to t
 - The branch each service repository must be on is its `ref.<repository>` line in
   [`gradle.properties`](gradle.properties). If a repository is missing, the build stops and prints the
   `git clone` command for it.
+- `paymenthub-ee-core` is the exception. When it is there, lite builds the services with its `core`
+  library. When it is not, they use the core that Mifos publishes, and the build does not say so. The
+  published core can lack classes that the forks' services need. The BOM (the list of library versions)
+  always comes from Mifos. `./lite.sh unit`, and the test runner that `./lite.sh test` starts, run Gradle
+  inside one repository, so they still use the published core.
 
 ## Quick start
 
-1. Clone the six repositories into one folder. Set `FORKS` to the GitHub account that hosts the forks
+1. Clone the seven repositories into one folder. Set `FORKS` to the GitHub account that hosts the forks
    with the `lite` branch:
 
    ```bash
    FORKS=https://github.com/<owner>
    for r in paymenthub-ee-connector-channel paymenthub-ee-bff paymenthub-ee-data-pipeline \
-            paymenthub-ee-e2e-tests paymenthub-ee-connector-ams-mifosx; do
+            paymenthub-ee-e2e-tests paymenthub-ee-connector-ams-mifosx paymenthub-ee-core; do
      git clone -c core.autocrlf=false --branch lite "$FORKS/$r.git"
    done
    ```
