@@ -1,0 +1,12 @@
+// Gradle init script for `lite.sh unit`: skips the tests listed in the file LITE_UNIT_EXCLUDES names
+// (unit-excludes.txt; lines <rootProject.name>|<test class or method pattern>|<reason>, '#' starts a comment).
+def excludes = new File(System.getenv('LITE_UNIT_EXCLUDES')).readLines()
+    .collect { it.trim() }
+    .findAll { it && !it.startsWith('#') }
+    .collect { it.split(/\|/, 3)*.trim() }
+
+allprojects { p ->
+    tasks.withType(Test).configureEach { t ->
+        excludes.findAll { it[0] == p.rootProject.name }.each { t.filter.excludeTestsMatching(it[1]) }
+    }
+}
