@@ -2,12 +2,20 @@ repositories { mavenCentral() }
 
 configurations {
     zeebeDist
-    kafkaRuntime
+    kafkaRuntime {
+        // Kafka 3.9's caffeine publishes an external and a shadowed variant: pick the plain one
+        attributes { attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL)) }
+    }
 }
+
+def kafkaRuntimeVersion = System.getProperty('os.name').startsWith('Windows') ? kafkaVersionWindows : kafkaVersion
 
 dependencies {
     zeebeDist "io.camunda:camunda-zeebe:${zeebeVersion}@zip"
-    kafkaRuntime "org.apache.kafka:kafka_${scalaBinaryVersion}:${kafkaVersion}"
+    kafkaRuntime "org.apache.kafka:kafka_${scalaBinaryVersion}:${kafkaRuntimeVersion}"
+    // Kafka's own pom ships no logging binding; versions are those of Kafka 3.5.1's gradle/dependencies.gradle
+    kafkaRuntime "org.slf4j:slf4j-reload4j:1.7.36"
+    kafkaRuntime "ch.qos.reload4j:reload4j:1.2.25"
 }
 
 tasks.register('liteInfraZeebe', Sync) {
@@ -60,4 +68,11 @@ tasks.register('liteManifest') {
             "KAFKA_LIBS=${p(b.dir('infra/kafka/libs').get())}\n" +
             "EXPORTER_JAR=${p(b.file('lite/jars/exporter.jar').get())}\n"
     }
+}
+
+tasks.register('liteSmoke', org.mifos.lite.LiteSmokeTask) {
+    def props = new Properties()
+    file('lite.properties').withInputStream { props.load(it) }
+    gateway = "localhost:${props.getProperty('LITE_PORT_ZEEBE_GATEWAY')}"
+    bootstrapServers = "localhost:${props.getProperty('LITE_PORT_KAFKA')}"
 }
