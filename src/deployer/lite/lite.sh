@@ -365,8 +365,20 @@ cmd_status() {
   if [ "$total" -le 6144 ]; then echo "total ${total} MB of 6144 MB budget: OK"; else echo "total ${total} MB of 6144 MB budget: OVER"; fi
 }
 
+# run_suite TIER CUCUMBER_FILTER...: one run of the suite; its cucumber.xml is kept as logs/cucumber-TIER.xml,
+# since the next run overwrites it. Returns Gradle's status.
+run_suite() {
+  local tier="$1" e2e="$LITE_REPOS_DIR/paymenthub-ee-e2e-tests" code=0
+  shift
+  rm -f "$e2e/integration-test/build/cucumber.xml"
+  # --rerun: Gradle would otherwise skip a test task it considers up to date
+  "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$@" || code=$?
+  cp "$e2e/integration-test/build/cucumber.xml" "logs/cucumber-$tier.xml" 2>/dev/null || true
+  return "$code"
+}
+
 cmd_test() {
-  local running total filter e2e
+  local running total rc=0
   read -r running total <<<"$(count_running)"
   if [ "$running" -ne "$total" ]; then echo "stack is down: ./lite.sh up first"; return 1; fi
   load_settings
@@ -376,10 +388,14 @@ cmd_test() {
     MOCK_PAYMENT_SCHEMA_CONTACTPOINT="http://localhost:$LITE_PORT_MOCK" \
     AMS_BASE_URL="http://localhost:$LITE_PORT_AMS" AMS_MIFOS_MOCK_BASE_URL="http://localhost:$LITE_PORT_AMS" \
     FINERACT_BASE_URL="http://localhost:$LITE_PORT_WIREMOCK" CALLBACK_URL="http://localhost:53013"
-  if [ -n "${1:-}" ]; then filter="-Dcucumber.filter.tags=$1"; else filter="-Dcucumber.filter.name=^MFT-001 "; fi
-  e2e="$LITE_REPOS_DIR/paymenthub-ee-e2e-tests"
-  # --rerun: Gradle would otherwise skip a test task it considers up to date; its exit status is ours
-  "$e2e/gradlew" -p "$(native_path "$e2e")" --no-daemon :integration-test:test --rerun "$filter"
+  if [ -n "${1:-}" ]; then run_suite tags "-Dcucumber.filter.tags=$1"; return; fi
+  run_suite B "-Dcucumber.filter.name=^MFT-001 " || rc=$?
+  # tier C when the last up started ams-mifosx and WireMock; it runs even if tier B failed, the exit status counts both
+  if grep -qx 'WITH_FINERACT=1' run/stack.env 2>/dev/null; then
+    run_suite C -Dcucumber.filter.tags=@amsIntegration \
+      "-Dcucumber.filter.name=^(Savings account Creation Test|Loan account Creation Test|AMS Mifos Deposit Mock API Call Test|AMS Mifos Loan Repayment Mock API Call Test)" || rc=$?
+  fi
+  return "$rc"
 }
 
 # prints "tests failures errors skipped" summed over the JUnit XML files under $1
