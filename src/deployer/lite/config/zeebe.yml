@@ -2,13 +2,6 @@
 # variables set by lite.sh (ZEEBE_BROKER_*), so none are written here.
 zeebe:
   broker:
-    gateway:
-      enable: true
-    cluster:
-      nodeId: 0
-      clusterSize: 1
-      partitionsCount: 1
-      replicationFactor: 1
     data:
       disk:
         # a desktop with little free disk must not make the broker stop accepting writes

@@ -61,19 +61,19 @@ start_process() {
   local pid=$!
   for pair in ${vars[@]+"${vars[@]}"}; do unset "${pair%%=*}"; done
   if is_windows; then
-    local i
-    for i in 1 2 3 4 5 6 7 8 9 10; do [ -r "/proc/$pid/winpid" ] && break; sleep 0.2; done
     pid="$(cat "/proc/$pid/winpid")"
   fi
   printf '%s\n' "$pid" >"run/$name.pid"
 }
 
+# ponytail: after a reboot a PID file can name another JVM, and `down` would kill that one process.
+# Upgrade: check that the PID owns the service port before killing it.
 stop_process() {
   local name="$1" pid i
   if ! is_running "$name"; then rm -f "run/$name.pid"; return 0; fi
   pid="$(tr -d '\r\n ' <"run/$name.pid")"
   if is_windows; then
-    taskkill /PID "$pid" /T /F >/dev/null 2>&1 || true
+    taskkill /PID "$pid" /F >/dev/null 2>&1 || true
   else
     kill -TERM "$pid" 2>/dev/null || true
     for i in $(seq 1 30); do is_running "$name" || break; sleep 1; done
@@ -143,18 +143,17 @@ cmd_up() {
   load_settings
   ./gradlew --no-daemon liteManifest
   # shellcheck disable=SC1091
-  source build/lite/manifest.env
+  while IFS='=' read -r k v; do export "$k=$v"; done < build/lite/manifest.env
   if ! is_running kafka && ! is_running zeebe; then java_pids >run/baseline.pids; fi
 
   # Kafka
   if is_running kafka; then
     echo "kafka already running"
   else
-    mkdir -p data
     {
       cat config/kafka.properties
-      echo "listeners=PLAINTEXT://:$LITE_PORT_KAFKA,CONTROLLER://:$LITE_PORT_KAFKA_CONTROLLER"
-      echo "advertised.listeners=PLAINTEXT://localhost:$LITE_PORT_KAFKA"
+      echo "listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA,CONTROLLER://127.0.0.1:$LITE_PORT_KAFKA_CONTROLLER"
+      echo "advertised.listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA"
       echo "controller.quorum.voters=1@localhost:$LITE_PORT_KAFKA_CONTROLLER"
       echo "log.dirs=$LITE_DIR/data/kafka"
     } >run/kafka.properties
@@ -167,13 +166,13 @@ cmd_up() {
     start_process kafka "$LITE_PORT_KAFKA" -- -Xmx256m -XX:+UseSerialGC \
       "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" \
       -cp "$KAFKA_LIBS/*" kafka.Kafka run/kafka.properties
-    if ! wait_port "$LITE_PORT_KAFKA" "$LITE_TIMEOUT_KAFKA"; then
-      echo "kafka did not open port $LITE_PORT_KAFKA within ${LITE_TIMEOUT_KAFKA}s; last log lines:"
-      tail -n 40 logs/kafka.log || true
-      return 1
-    fi
-    echo "kafka up in ${SECONDS}s"
   fi
+  if ! wait_port "$LITE_PORT_KAFKA" "$LITE_TIMEOUT_KAFKA"; then
+    echo "kafka did not open port $LITE_PORT_KAFKA within ${LITE_TIMEOUT_KAFKA}s; last log lines:"
+    tail -n 40 logs/kafka.log || true
+    return 1
+  fi
+  echo "kafka up in ${SECONDS}s"
 
   # Zeebe
   if is_running zeebe; then
@@ -190,14 +189,17 @@ cmd_up() {
       "ZEEBE_BROKER_GATEWAY_NETWORK_PORT=$LITE_PORT_ZEEBE_GATEWAY" \
       "ZEEBE_BROKER_NETWORK_COMMANDAPI_PORT=$LITE_PORT_ZEEBE_COMMAND" \
       "ZEEBE_BROKER_NETWORK_INTERNALAPI_PORT=$LITE_PORT_ZEEBE_INTERNAL" \
-      "MANAGEMENT_SERVER_PORT=$LITE_PORT_ZEEBE_MONITORING" \
+      "SERVER_PORT=$LITE_PORT_ZEEBE_MONITORING" \
+      "SERVER_ADDRESS=127.0.0.1" \
+      "ZEEBE_BROKER_NETWORK_HOST=127.0.0.1" \
+      "ZEEBE_BROKER_GATEWAY_NETWORK_HOST=127.0.0.1" \
       -- -Xmx512m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8 -Xshare:auto \
       -Dapp.name=broker "-Dapp.home=$LITE_DIR/run/zeebe-home" "-Dbasedir=$ZEEBE_HOME" \
       "-Dspring.config.additional-location=file:$LITE_DIR/config/zeebe.yml" \
       -cp "$ZEEBE_HOME/config$PSEP$ZEEBE_HOME/lib/*" io.camunda.zeebe.broker.StandaloneBroker
-    wait_http zeebe "$LITE_PORT_ZEEBE_MONITORING" /ready "$LITE_TIMEOUT_ZEEBE"
-    echo "zeebe up in ${SECONDS}s"
   fi
+  wait_http zeebe "$LITE_PORT_ZEEBE_MONITORING" /ready "$LITE_TIMEOUT_ZEEBE"
+  echo "zeebe up in ${SECONDS}s"
   echo "infra healthy"
 }
 
@@ -206,9 +208,6 @@ cmd_down() {
   for n in zeebe kafka; do
     if ! stop_process "$n"; then echo "$n is still running"; rc=1; fi
   done
-  for n in $KNOWN; do
-    if is_running "$n"; then echo "still alive: $n pid $(cat "run/$n.pid")"; rc=1; fi
-  done
   [ "$rc" -eq 0 ] && echo "infra down"
   return "$rc"
 }
@@ -216,11 +215,10 @@ cmd_down() {
 cmd_status() {
   load_settings
   local n port pid mb total=0 state other=0 p
-  local -A ports=([kafka]="$LITE_PORT_KAFKA" [zeebe]="$LITE_PORT_ZEEBE_GATEWAY")
   local managed=" "
   printf '%-18s %-5s %-6s %-8s %s\n' NAME STATE PORT PID MB
   for n in $KNOWN; do
-    port="${ports[$n]}"
+    case "$n" in kafka) port="$LITE_PORT_KAFKA" ;; zeebe) port="$LITE_PORT_ZEEBE_GATEWAY" ;; esac
     if is_running "$n"; then
       pid="$(tr -d '\r\n ' <"run/$n.pid")"; mb="$(rss_mb "$pid")"; state=up
       total=$((total + mb)); managed="$managed$pid "

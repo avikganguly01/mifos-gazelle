@@ -12,7 +12,6 @@ cd "$W"
 export LITE_SOURCE_ONLY=1
 # shellcheck disable=SC1091
 source ./lite.sh
-mkdir -p run logs
 
 fail() { echo "FAIL $*"; stop_process sleeper || true; stop_process listener || true; exit 1; }
 pass() { echo "PASS $1"; }
