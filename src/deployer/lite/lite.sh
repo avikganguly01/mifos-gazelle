@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PH-EE Lite entry point: up | down | status | logs <name>   (this commit: Kafka and Zeebe only)
+# PH-EE Lite entry point: up [--with-fineract] | down | status | logs <name> | clean [--db]
 # With LITE_SOURCE_ONLY=1, sourcing this file only defines the functions.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -137,36 +137,62 @@ java_pids() {
 
 # ---- commands ----------------------------------------------------------------
 
-KNOWN="kafka zeebe"
+KNOWN="kafka zeebe ops-app importer-rdbms channel mock-payment-schema"
+# Gazelle's own flags for every Spring service (paymenthub-ee-connector-channel.yaml:157)
+SPRING_JVM=(-Xms128m -Xmx256m -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=128m)
 
 cmd_up() {
+  local fin="" wf=0 n p ver busy running=0 total=0
+  case "${1:-}" in
+    "") ;;
+    --with-fineract) fin=-PwithFineract; wf=1 ;;
+    *) echo "unknown option '$1'; usage: lite.sh up [--with-fineract]"; return 1 ;;
+  esac
   load_settings
-  ./gradlew --no-daemon liteManifest
+  if [ -z "${LITE_PG_PASSWORD:-}" ]; then echo "LITE_PG_PASSWORD is not set (put it in .env)"; return 1; fi
+  ver="$(java -version 2>&1 | sed -nE '1s/.*version "([^"]*)".*/\1/p' || true)"
+  if [ "${ver%%.*}" != "21" ]; then echo "java 21 is required, java -version reports ${ver:-nothing}"; return 1; fi
+  for n in $KNOWN; do
+    total=$((total + 1))
+    if is_running "$n"; then running=$((running + 1)); fi
+  done
+  if [ "$running" -eq "$total" ]; then echo "already up (./lite.sh status)"; return 0; fi
+  if [ "$running" -gt 0 ]; then echo "partly running: ./lite.sh down first"; return 1; fi
+
+  # from here on a failed step stops whatever started (the trap is cleared at the end of a good up)
+  trap 'echo "up failed, stopping what started"; cmd_down' EXIT
+  java_pids >run/baseline.pids
+  # nothing of ours runs, so an open port belongs to another program; this covers the health ports
+  # (9600, 5000, the channel actuator) too, where a squatter would otherwise answer the health check.
+  # Probed in parallel: on Windows a closed port takes about 2 s to refuse a connection.
+  busy="$(for p in "$LITE_PORT_KAFKA" "$LITE_PORT_KAFKA_CONTROLLER" "$LITE_PORT_ZEEBE_GATEWAY" "$LITE_PORT_ZEEBE_COMMAND" \
+    "$LITE_PORT_ZEEBE_INTERNAL" "$LITE_PORT_ZEEBE_MONITORING" "$LITE_PORT_OPS_APP" "$LITE_PORT_IMPORTER" 5000 \
+    "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_CHANNEL_CAMEL" "$LITE_PORT_MOCK"; do
+    (if port_open "$p"; then echo "$p"; fi) &
+  done; wait)"
+  for p in $busy; do echo "port $p is in use by another program"; done
+  [ -z "$busy" ] || return 1
+  ./gradlew --no-daemon liteManifest liteJars dbInit ${fin:+"$fin"}
   # shellcheck disable=SC1091
   while IFS='=' read -r k v; do export "$k=$v"; done < build/lite/manifest.env
-  if ! is_running kafka && ! is_running zeebe; then java_pids >run/baseline.pids; fi
 
   # Kafka
-  if is_running kafka; then
-    echo "kafka already running"
-  else
-    {
-      cat config/kafka.properties
-      echo "listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA,CONTROLLER://127.0.0.1:$LITE_PORT_KAFKA_CONTROLLER"
-      echo "advertised.listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA"
-      echo "controller.quorum.voters=1@localhost:$LITE_PORT_KAFKA_CONTROLLER"
-      echo "log.dirs=$LITE_DIR/data/kafka"
-    } >run/kafka.properties
-    if [ ! -f data/kafka/meta.properties ]; then
-      local id
-      id="$(java "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" -cp "$KAFKA_LIBS/*" kafka.tools.StorageTool random-uuid | tail -n 1 | tr -d '\r')"
-      java "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" -cp "$KAFKA_LIBS/*" kafka.tools.StorageTool format -t "$id" -c run/kafka.properties
-    fi
-    SECONDS=0
-    start_process kafka "$LITE_PORT_KAFKA" -- -Xmx256m -XX:+UseSerialGC \
-      "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" \
-      -cp "$KAFKA_LIBS/*" kafka.Kafka run/kafka.properties
+  {
+    cat config/kafka.properties
+    echo "listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA,CONTROLLER://127.0.0.1:$LITE_PORT_KAFKA_CONTROLLER"
+    echo "advertised.listeners=PLAINTEXT://127.0.0.1:$LITE_PORT_KAFKA"
+    echo "controller.quorum.voters=1@localhost:$LITE_PORT_KAFKA_CONTROLLER"
+    echo "log.dirs=$LITE_DIR/data/kafka"
+  } >run/kafka.properties
+  if [ ! -f data/kafka/meta.properties ]; then
+    local id
+    id="$(java "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" -cp "$KAFKA_LIBS/*" kafka.tools.StorageTool random-uuid | tail -n 1 | tr -d '\r')"
+    java "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" -cp "$KAFKA_LIBS/*" kafka.tools.StorageTool format -t "$id" -c run/kafka.properties
   fi
+  SECONDS=0
+  start_process kafka "$LITE_PORT_KAFKA" -- -Xmx256m -XX:+UseSerialGC \
+    "-Dlog4j.configuration=file:$LITE_DIR/config/kafka-log4j.properties" \
+    -cp "$KAFKA_LIBS/*" kafka.Kafka run/kafka.properties
   if ! wait_port "$LITE_PORT_KAFKA" "$LITE_TIMEOUT_KAFKA"; then
     echo "kafka did not open port $LITE_PORT_KAFKA within ${LITE_TIMEOUT_KAFKA}s; last log lines:"
     tail -n 40 logs/kafka.log || true
@@ -175,57 +201,125 @@ cmd_up() {
   echo "kafka up in ${SECONDS}s"
 
   # Zeebe
-  if is_running zeebe; then
-    echo "zeebe already running"
-  else
-    mkdir -p data/zeebe
-    SECONDS=0
-    # -D, not a --spring.config... argument: Zeebe 8.2's StandaloneBroker ignores program arguments
-    # app.home only decides where Zeebe's log4j2.xml puts its rolling file: keep it out of build/infra (liteInfraZeebe syncs that folder)
-    start_process zeebe "$LITE_PORT_ZEEBE_GATEWAY" \
-      "ZEEBE_BROKER_DATA_DIRECTORY=$LITE_DIR/data/zeebe" \
-      "ZEEBE_BROKER_EXPORTERS_KAFKA_JARPATH=$EXPORTER_JAR" \
-      "ZEEBE_BROKER_EXPORTERS_KAFKA_ARGS_KAFKAURL=localhost:$LITE_PORT_KAFKA" \
-      "ZEEBE_BROKER_GATEWAY_NETWORK_PORT=$LITE_PORT_ZEEBE_GATEWAY" \
-      "ZEEBE_BROKER_NETWORK_COMMANDAPI_PORT=$LITE_PORT_ZEEBE_COMMAND" \
-      "ZEEBE_BROKER_NETWORK_INTERNALAPI_PORT=$LITE_PORT_ZEEBE_INTERNAL" \
-      "SERVER_PORT=$LITE_PORT_ZEEBE_MONITORING" \
-      "SERVER_ADDRESS=127.0.0.1" \
-      "ZEEBE_BROKER_NETWORK_HOST=127.0.0.1" \
-      "ZEEBE_BROKER_GATEWAY_NETWORK_HOST=127.0.0.1" \
-      -- -Xmx512m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8 -Xshare:auto \
-      -Dapp.name=broker "-Dapp.home=$LITE_DIR/run/zeebe-home" "-Dbasedir=$ZEEBE_HOME" \
-      "-Dspring.config.additional-location=file:$LITE_DIR/config/zeebe.yml" \
-      -cp "$ZEEBE_HOME/config$PSEP$ZEEBE_HOME/lib/*" io.camunda.zeebe.broker.StandaloneBroker
-  fi
+  mkdir -p data/zeebe
+  SECONDS=0
+  # -D, not a --spring.config... argument: Zeebe 8.2's StandaloneBroker ignores program arguments
+  # app.home only decides where Zeebe's log4j2.xml puts its rolling file: keep it out of build/infra (liteInfraZeebe syncs that folder)
+  start_process zeebe "$LITE_PORT_ZEEBE_GATEWAY" \
+    "ZEEBE_BROKER_DATA_DIRECTORY=$LITE_DIR/data/zeebe" \
+    "ZEEBE_BROKER_EXPORTERS_KAFKA_JARPATH=$EXPORTER_JAR" \
+    "ZEEBE_BROKER_EXPORTERS_KAFKA_ARGS_KAFKAURL=localhost:$LITE_PORT_KAFKA" \
+    "ZEEBE_BROKER_GATEWAY_NETWORK_PORT=$LITE_PORT_ZEEBE_GATEWAY" \
+    "ZEEBE_BROKER_NETWORK_COMMANDAPI_PORT=$LITE_PORT_ZEEBE_COMMAND" \
+    "ZEEBE_BROKER_NETWORK_INTERNALAPI_PORT=$LITE_PORT_ZEEBE_INTERNAL" \
+    "SERVER_PORT=$LITE_PORT_ZEEBE_MONITORING" \
+    "SERVER_ADDRESS=127.0.0.1" \
+    "ZEEBE_BROKER_NETWORK_HOST=127.0.0.1" \
+    "ZEEBE_BROKER_GATEWAY_NETWORK_HOST=127.0.0.1" \
+    -- -Xmx512m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8 -Xshare:auto \
+    -Dapp.name=broker "-Dapp.home=$LITE_DIR/run/zeebe-home" "-Dbasedir=$ZEEBE_HOME" \
+    "-Dspring.config.additional-location=file:$LITE_DIR/config/zeebe.yml" \
+    -cp "$ZEEBE_HOME/config$PSEP$ZEEBE_HOME/lib/*" io.camunda.zeebe.broker.StandaloneBroker
   wait_http zeebe "$LITE_PORT_ZEEBE_MONITORING" /ready "$LITE_TIMEOUT_ZEEBE"
   echo "zeebe up in ${SECONDS}s"
-  echo "infra healthy"
+
+  # ops-app: the password reaches it only through its environment
+  SECONDS=0
+  start_process ops-app "$LITE_PORT_OPS_APP" "FINERACT_DATASOURCE_CORE_PASSWORD=$LITE_PG_PASSWORD" -- "${SPRING_JVM[@]}" \
+    -jar "$JAR_OPS_APP" "--spring.config.additional-location=file:$LITE_DIR/config/ops-app.yml" \
+    "--server.port=$LITE_PORT_OPS_APP" "--tenants=$LITE_TENANTS" \
+    "--fineract.datasource.core.host=$LITE_PG_HOST" "--fineract.datasource.core.port=$LITE_PG_PORT" \
+    "--fineract.datasource.core.username=$LITE_PG_USER" "--fineract.datasource.core.schema=$LITE_CORE_DB" \
+    "--channel-connector.url=http://localhost:$LITE_PORT_CHANNEL"
+  wait_http ops-app "$LITE_PORT_OPS_APP" /actuator/health "$LITE_TIMEOUT_OPS_APP"
+  # ops-app logs a failed tenant migration and still reports UP
+  if grep -q 'Error when running flyway' logs/ops-app.log; then
+    grep 'Error when running flyway' logs/ops-app.log
+    return 1
+  fi
+  echo "ops-app up in ${SECONDS}s"
+
+  # importer-rdbms: config/importer-rdbms.yml reads LITE_PG_* from the environment load_settings exported.
+  # Without the tenants profile the packaged application-tenants.yml stays out. Health is on 5000 (hard-coded).
+  SECONDS=0
+  start_process importer-rdbms "$LITE_PORT_IMPORTER" -- "${SPRING_JVM[@]}" \
+    -jar "$JAR_IMPORTER" "--spring.config.additional-location=file:$LITE_DIR/config/importer-rdbms.yml" \
+    --spring.profiles.active=local "--server.port=$LITE_PORT_IMPORTER" "--kafka.brokers=localhost:$LITE_PORT_KAFKA"
+  wait_http importer-rdbms 5000 /ready "$LITE_TIMEOUT_IMPORTER"
+  echo "importer-rdbms up in ${SECONDS}s"
+
+  # channel
+  SECONDS=0
+  start_process channel "$LITE_PORT_CHANNEL" -- "${SPRING_JVM[@]}" \
+    -jar "$JAR_CHANNEL" "--spring.config.additional-location=file:$LITE_DIR/config/channel.yml" \
+    "--server.port=$LITE_PORT_CHANNEL" "--management.server.port=$LITE_PORT_CHANNEL_ACTUATOR" \
+    "--camel.server-port=$LITE_PORT_CHANNEL_CAMEL" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
+    "--operations.url=http://localhost:$LITE_PORT_OPS_APP/api/v1"
+  wait_http channel "$LITE_PORT_CHANNEL_ACTUATOR" /actuator/health "$LITE_TIMEOUT_CHANNEL"
+  echo "channel up in ${SECONDS}s"
+
+  # mock-payment-schema
+  SECONDS=0
+  start_process mock-payment-schema "$LITE_PORT_MOCK" -- "${SPRING_JVM[@]}" \
+    -jar "$JAR_MOCK" "--spring.config.additional-location=file:$LITE_DIR/config/mock-payment-schema.yml" \
+    "--server.port=$LITE_PORT_MOCK" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY"
+  wait_http mock-payment-schema "$LITE_PORT_MOCK" /actuator/health "$LITE_TIMEOUT_MOCK"
+  echo "mock-payment-schema up in ${SECONDS}s"
+
+  ./gradlew --no-daemon deployBpmns ${fin:+"$fin"}
+  echo "WITH_FINERACT=$wf" >run/stack.env
+  trap - EXIT
+  cmd_status
 }
 
 cmd_down() {
-  local rc=0 n
-  for n in zeebe kafka; do
+  local rc=0 n p managed=" " left=""
+  for n in $KNOWN; do
+    if is_running "$n"; then managed="$managed$(tr -d '\r\n ' <"run/$n.pid") "; fi
+  done
+  for n in mock-payment-schema channel importer-rdbms ops-app zeebe kafka; do
     if ! stop_process "$n"; then echo "$n is still running"; rc=1; fi
   done
-  [ "$rc" -eq 0 ] && echo "infra down"
+  # report, never kill, Java started since up that lite.sh does not manage (the test JVM, Gradle, ...)
+  if [ -f run/baseline.pids ]; then
+    for p in $(java_pids); do
+      grep -qx "$p" run/baseline.pids && continue
+      case "$managed" in *" $p "*) continue ;; esac
+      left="$left $p"
+    done
+    if [ -n "$left" ]; then echo "warning: java started since up is still running:$left"; fi
+  fi
+  [ "$rc" -eq 0 ] && echo "stack down"
   return "$rc"
+}
+
+cmd_clean() {
+  cmd_down
+  rm -rf run logs data
+  if [ "${1:-}" = "--db" ]; then
+    load_settings
+    ./gradlew --no-daemon dbDrop
+  fi
 }
 
 cmd_status() {
   load_settings
   local n port pid mb total=0 state other=0 p
   local managed=" "
-  printf '%-18s %-5s %-6s %-8s %s\n' NAME STATE PORT PID MB
+  printf '%-20s %-5s %-6s %-8s %s\n' NAME STATE PORT PID MB
   for n in $KNOWN; do
-    case "$n" in kafka) port="$LITE_PORT_KAFKA" ;; zeebe) port="$LITE_PORT_ZEEBE_GATEWAY" ;; esac
+    case "$n" in
+      kafka) port="$LITE_PORT_KAFKA" ;; zeebe) port="$LITE_PORT_ZEEBE_GATEWAY" ;;
+      ops-app) port="$LITE_PORT_OPS_APP" ;; importer-rdbms) port="$LITE_PORT_IMPORTER" ;;
+      channel) port="$LITE_PORT_CHANNEL" ;; mock-payment-schema) port="$LITE_PORT_MOCK" ;;
+    esac
     if is_running "$n"; then
       pid="$(tr -d '\r\n ' <"run/$n.pid")"; mb="$(rss_mb "$pid")"; state=up
       total=$((total + mb)); managed="$managed$pid "
     else
       pid=-; mb=-; state=down
     fi
-    printf '%-18s %-5s %-6s %-8s %s\n' "$n" "$state" "$port" "$pid" "$mb"
+    printf '%-20s %-5s %-6s %-8s %s\n' "$n" "$state" "$port" "$pid" "$mb"
   done
   if [ -f run/baseline.pids ]; then
     for p in $(java_pids); do
@@ -235,7 +329,7 @@ cmd_status() {
     done
   fi
   total=$((total + other))
-  printf '%-18s %-5s %-6s %-8s %s\n' "other java since up" "" "" "" "$other"
+  printf '%-20s %-5s %-6s %-8s %s\n' "other java since up" "" "" "" "$other"
   if [ "$total" -le 6144 ]; then echo "total ${total} MB of 6144 MB budget: OK"; else echo "total ${total} MB of 6144 MB budget: OVER"; fi
 }
 
@@ -250,11 +344,12 @@ cmd_logs() {
 
 main() {
   case "${1:-}" in
-    up) cmd_up ;;
+    up) cmd_up "${2:-}" ;;
     down) cmd_down ;;
     status) cmd_status ;;
     logs) cmd_logs "${2:-}" ;;
-    *) echo "usage: lite.sh up | down | status | logs <name>"; return 1 ;;
+    clean) cmd_clean "${2:-}" ;;
+    *) echo "usage: lite.sh up [--with-fineract] | down | status | logs <name> | clean [--db]"; return 1 ;;
   esac
 }
 
