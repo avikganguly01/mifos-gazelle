@@ -90,8 +90,12 @@ Lite builds each service from its own repository. The repositories sit next to t
 2. In `mifos-gazelle/src/deployer/lite`, create a file named `.env` with one line:
 
    ```
-   LITE_PG_PASSWORD=<your password>
+   LITE_PG_PASSWORD='<your password>'
    ```
+
+   Keep the single quotes: `lite.sh` reads `.env` as bash code (`source`), so without them a `$`, `&` or
+   space in the password breaks `up`. Write a single quote inside the password as `'\''`: the password
+   `it's` becomes `LITE_PG_PASSWORD='it'\''s'`.
 
    `.env` is git-ignored. You can export `LITE_PG_PASSWORD` in the shell instead. Lite gives the password
    to the services only through their environment, never on a command line, and never prints it.
@@ -140,20 +144,15 @@ Run them from `src/deployer/lite` as `./lite.sh <command>`. With no command, `li
 **Process**: what listens. **Port(s)**: the default lite gives it. **Set by**: how `lite.sh` passes the
 port. **`lite.properties` key**: where you change it.
 
-Upstream, ops-app, channel's Camel, ams-mifosx's Camel and the importer's health server all use 5000. The
-importer's cannot move without a code change, so it keeps 5000 and the others move. `up` refuses to start
-when any port above other than 53013 is taken, and names the port.
+`up` refuses to start when a port it will use is taken, and names the port.
 
 ## Tenants
 
 Lite runs two tenants, `gorilla` and `wakanda` (`LITE_TENANTS=gorilla,wakanda`), each with its own
-PostgreSQL database. ops-app's core database is `lite_tenants`. The names come from the test suite, which
-turns its aliases into tenant ids through its own `application.yaml`:
-
-- `gorilla`: MFT-001's step `I have tenant as "paymentBB2"` looks up `tenantconfig.tenants.paymentbb2`,
-  which is `gorilla`. Two scenarios of `gsmaTxn.feature` also send `gorilla`.
-- `wakanda`: the other two `gsmaTxn.feature` scenarios use `payerfsp1`, which `fspconfig.payerfsp.payerfsp1`
-  maps to `wakanda`, and send it to channel as `Platform-TenantId`.
+PostgreSQL database. ops-app's core database is `lite_tenants`. They are the tenant ids the test suite
+uses: its `application.yaml` maps its aliases to them, for example `paymentbb2` to `gorilla` and
+`payerfsp1` to `wakanda`. On lite, the suite's `rhino` alias also means `gorilla`; `lite.sh test` sets
+that (`TENANTCONFIG_TENANTS_RHINO=gorilla`).
 
 Both tenants exist on every stack, so the configuration needs no per-stack branches. To change them, edit
 `LITE_TENANTS` in `lite.properties` and the tenant lists in `config/channel.yml`,
@@ -166,7 +165,8 @@ mappings must name the same tenants, or its scenarios call tenants lite does not
 since `up` that lite did not start (the `other java since up` row: the test JVM and Gradle). It compares
 the total with a budget of 6,144 MB and prints `OK` or `OVER`. On Windows each figure is the process's
 working set as `tasklist` reports it. Windows trims working sets when memory runs short, so a reading is a
-snapshot. On macOS and Linux the figure is the resident size from `ps`.
+snapshot. On macOS and Linux the figure is the resident size from `ps`. The totals count Java processes
+only, not PostgreSQL or the operating system.
 
 Measured on Windows 11:
 
@@ -180,25 +180,6 @@ Measured on Windows 11:
 **Stack**: which `up` started it. **When**: the moment of the `status` reading. **Total MB**: the total
 line of `status`. **Other Java MB**: the `other java since up` row, which the total includes.
 
-Per service, `status` right after an `up --with-fineract` on Windows 11 (a different run from the table's):
-
-```
-NAME                 STATE PORT   PID      MB
-kafka                up    9092   28904    357
-zeebe                up    26500  31536    496
-ops-app              up    5001   32252    318
-importer-rdbms       up    8000   28260    265
-channel              up    8081   8136     310
-mock-payment-schema  up    8083   4028     254
-ams-mifosx           up    7070   28328    306
-wiremock             up    8084   28688    115
-other java since up                        0
-total 2421 MB of 6144 MB budget: OK
-```
-
-**NAME**: the service. **STATE**: `up` or `down`. **PORT**: its main port. **PID**: its process id.
-**MB**: its memory, measured as above.
-
 ## Tests
 
 ### Tier A: `./lite.sh unit`
@@ -208,10 +189,6 @@ total 2421 MB of 6144 MB budget: OK
 `LITE_PG_PASSWORD` out of the test JVMs. It prints one row per repository: REPO, then TESTS, FAILURES,
 ERRORS and SKIPPED summed over that repository's JUnit results. It fails if any repository has a failure or
 an error, or if Gradle itself fails. A repository that is not checked out gets a "skipped" row.
-
-On Windows 11 it ran 429 tests: 0 failures, 6 skipped by upstream. The skipped ones are ops-app's
-`MigrationParityTest` (4 tests, which need both a PostgreSQL and a MySQL test database) and two
-data-pipeline tests marked `@Disabled`.
 
 Excluded unit tests: none. [`unit-excludes.txt`](unit-excludes.txt) has no entries. A line there of the
 form `<rootProject.name>|<test class or method pattern>|<reason>` makes `unit` skip those tests.
@@ -228,54 +205,24 @@ filter:
 
 | Run | Scenarios | When | Result file |
 |---|---|---|---|
-| B | MFT-001 | always, first, because it creates the transfer that GT-001 and GTX-002 read | `logs/cucumber-B.xml` |
-| B2 | 18: the `@common` and `@gov` reads and validations that need no GovStack service, plus the suite's self-contained checks | always | `logs/cucumber-B2.xml` |
-| C | 8: the `@amsIntegration` scenarios, which go through the Fineract connector (AMS: account management system) | only when the last `up` was `up --with-fineract` | `logs/cucumber-C.xml` |
+| B | 1: MFT-001, the money path | always, first, because it creates the transfer that GT-001 and GTX-002 read | `logs/cucumber-B.xml` |
+| B2 | 19: the `@common` and `@gov` reads and validations that need no GovStack service, the suite's self-contained checks, and the end-to-end channel collection of a transaction request | always | `logs/cucumber-B2.xml` |
+| C | 8 of the `@amsIntegration` scenarios (account and GSMA transaction), which go through the Fineract connector (AMS: account management system) | only when the last `up` was `up --with-fineract` | `logs/cucumber-C.xml` |
 
-**Run**: the run's name, also used in its result file. **Scenarios**: what its filter selects. **When**:
-when `test` runs it. **Result file**: the run's Cucumber JUnit report; its `<testsuite>` line counts
-`tests`, `failures`, `errors` and `skipped`.
+**Run**: the run's name, also used in its result file. **Scenarios**: how many its filter selects, and
+what they cover. **When**: when `test` runs it. **Result file**: the run's Cucumber JUnit report; its
+`<testsuite>` line counts `tests`, `failures`, `errors` and `skipped`.
+
+The exact scenario names are the filters in `cmd_test` in `lite.sh`.
 
 Every run goes ahead even when an earlier one failed, and `test` exits non-zero if any run failed. Each
 Gradle run also runs the suite's few plain JUnit tests, which need no stack, so the console counts more
 tests than scenarios; the 5 pending ones are skipped upstream.
 
-Run B2's scenarios:
-
-- GT-001 Get Transfers API With Auth
-- GTX-001 Get Txn Req API Test With Auth
-- GTX-002 Get Txn Req API with Params
-- MS-001 Mockserver config test
-- MS-002 Mockserver stub test
-- TS-001 Get Txn based on request type as transfers Test with Auth
-- TS-002 Get Txn based on request type as transaction request Test with Auth
-- ECV-001 GSMA Transfer Api NegativeValue Test
-- ECV-002 GSMA Transfer Api MandatoryValueNotSupplied Test
-- ECV-003 GSMA Transfer Api SamePartiesError Test
-- ECV-004 GSMA Transfer Api FormatError Test
-- Parse X.509 Certificate
-- Parse public key from certificate
-- Checking if application context is starter or not
-- Set Variable
-- Retrieve Variable
-- Do the encryption and decryption on data
-- PublicKey to String conversion
-
-Run C's scenarios (tag `@amsIntegration`):
-
-- Savings account Creation Test
-- Savings account Creation Test with different tenant and dfspid
-- Loan account Creation Test
-- Loan account Creation Test with different tenant and dfspid
-- AMS Mifos Deposit Mock API Call Test
-- AMS Mifos Loan Repayment Mock API Call Test
-- Savings account Status Test
-- Savings account Name Test
-
 On lite, MFT-001 runs through the mock flow: channel starts `minimal_mock_fund_transfer-<tenant>`, whose
-steps mock-payment-schema carries out. Gazelle runs MFT-001 through `PayerFundTransfer` and Fineract. Run C covers the
-Fineract path on stubs: ams-mifosx on its built-in Fineract stub, and WireMock answering for Fineract from
-the mappings in `stubs/fineract/mappings/`.
+steps mock-payment-schema carries out. Gazelle runs MFT-001 through `PayerFundTransfer` and Fineract.
+Run C covers the Fineract path on stubs: ams-mifosx on its built-in Fineract stub, and WireMock answering
+for Fineract from the mappings in `stubs/fineract/mappings/`.
 
 `./lite.sh test '<tag expression>'` runs the suite once with that Cucumber tag filter instead of the runs
 above, and keeps the result as `logs/cucumber-tags.xml`. Lite runs only the services in the ports table,
@@ -299,7 +246,7 @@ service that did not start.
 
 **Message**: what `up` prints. **Meaning**: why. **What to do**: the fix.
 
-After a failure past the password and Java checks, `up` prints `up failed, stopping what started` and runs
+Every failure from the port check onwards also prints `up failed, stopping what started`, and `up` runs
 `down`.
 
 **importer-rdbms logs ERROR lines after every `up`.** They are for the Zeebe deployment records
@@ -311,55 +258,39 @@ hard-coded health port, so `up` stops with `port 5000 is in use by another progr
 off in System Settings, under General → AirDrop & Handoff.
 
 **Windows: `down` force-kills,** with `taskkill /F`. Afterwards `tasklist //FI "IMAGENAME eq java.exe"`
-should list none of lite's processes. `down` lists any Java started since `up` that it left running, such
-as the test JVM or Gradle. After a force-kill, Kafka's next start took 14–15 s on Windows, against 5 s on
-empty data.
-
-**Windows: Git Bash path conversion.** Git Bash normally rewrites arguments that look like paths, such as
-`/FI` or `/actuator/health`. `lite.sh` switches that off for itself (`MSYS_NO_PATHCONV=1`,
-`MSYS2_ARG_CONV_EXCL='*'`). In your own Git Bash commands it stays on, which is why the `tasklist` command
-above writes `//FI`.
+should list none of lite's processes (write `//FI` in Git Bash, which would rewrite `/FI` as a path).
+`down` lists any Java started since `up` that it left running, such as the test JVM or Gradle. After a
+force-kill, Kafka's next start took 14–15 s on Windows, against 5 s on empty data.
 
 **Closing the window that ran `up` does not stop the stack.** Git Bash first asks for confirmation, because
 processes are running. When the window was closed anyway, Kafka and Zeebe kept running (checked on Windows,
 with those two services). Stop the stack with `./lite.sh down` from a new window.
 
-**Windows: a clone made before `src/deployer/lite/.gitattributes` existed.** That file gives lite's files
-LF line ends, as bash expects; only `gradlew.bat` keeps CRLF. In an older Windows clone, files that have
-not changed since keep the CRLF copies they got then, even after a pull, and `git status` does not show
-them. To check, from the `mifos-gazelle` folder:
-
-```bash
-git ls-files --eol src/deployer/lite | grep w/crlf
-```
-
-Any line other than `gradlew.bat` means the folder needs checking out again:
+**Windows: a clone made before `src/deployer/lite/.gitattributes` existed.** Without
+`core.autocrlf=false`, such a clone can keep CRLF copies of lite's files even after a pull, and
+`git status` does not show them. Clones made as in Quick start are not affected. To rewrite the folder
+with LF line ends, from the `mifos-gazelle` folder:
 
 ```bash
 git rm -r -q --cached src/deployer/lite
 git checkout HEAD -- src/deployer/lite
 ```
 
-This rewrites every tracked file in that folder from the current commit, so it discards uncommitted edits
-there. The git-ignored `.env`, `run/`, `logs/` and `data/` stay as they are.
+This reverts every tracked file in the folder, your edits to `lite.properties` and `config/*.yml`
+included, so copy or commit those first. The git-ignored `.env` stays.
 
 **The first `up` stops while Gradle downloads itself.** On a slow network the Gradle wrapper's download can
-time out, because it waits only 10 s to connect. Run `up` again with a longer timeout:
-`JAVA_OPTS=-Dorg.gradle.internal.http.connectionTimeout=120000 ./lite.sh up`.
+time out: it waits 10 s (`networkTimeout=10000`, in milliseconds, in
+`gradle/wrapper/gradle-wrapper.properties`). Run `up` again. If it still times out, raise `networkTimeout`
+in that file, for example to `120000`.
 
 **Kafka and Zeebe:**
 
-- On Windows lite runs Kafka 3.9.2, not 3.5.1. In KRaft mode on native Windows, Kafka 3.5.1 stops at start
-  with `FileSystemException: …quorum-state.tmp -> quorum-state: The process cannot access the file because
-  it is being used by another process`. macOS and Linux use 3.5.1. The two versions are `kafkaVersion` and
-  `kafkaVersionWindows` in `gradle.properties`.
-- Kafka's own package brings no logging binding. Without one, Kafka 3.5.1 exited at start and logged only
-  `Defaulting to no-operation (NOP) logger`. Lite's build adds `slf4j-reload4j`, configured by
-  `config/kafka-log4j.properties`.
-- Zeebe 8.2's broker ignores program arguments. Lite passes its settings as
-  `-Dspring.config.additional-location=…/config/zeebe.yml` and as `ZEEBE_BROKER_*` environment variables,
-  so change Zeebe settings in `config/zeebe.yml`.
-- Zeebe 8.2.12 runs on Java 21 (checked on Windows), so the broker needs no second JDK.
+- On Windows lite runs Kafka 3.9.2: in KRaft mode on native Windows, 3.5.1 cannot rename its
+  `quorum-state` file and fails at start. macOS and Linux use 3.5.1.
+- Kafka ships no logging binding, and 3.5.1 exited silently without one, so lite's build adds `slf4j-reload4j`.
+- Zeebe 8.2's broker ignores program arguments: change Zeebe settings in `config/zeebe.yml`.
+- Zeebe 8.2.12 runs on Java 21 (checked on Windows); the broker needs no second JDK.
 
 ## Versions and licences
 
@@ -368,4 +299,4 @@ time out, because it waits only 10 s to connect. Run `up` again with a longer ti
 - **Kafka 3.5.1**, in KRaft mode, so no ZooKeeper; Windows uses 3.9.2 (see Troubleshooting).
 - Java 21, Gradle wrapper 8.10.2, WireMock 3.13.1.
 
-The versions are set in [`gradle.properties`](gradle.properties).
+Zeebe, Kafka and WireMock versions are set in [`gradle.properties`](gradle.properties).
