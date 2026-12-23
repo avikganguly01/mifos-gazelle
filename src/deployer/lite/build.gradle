@@ -76,3 +76,15 @@ tasks.register('liteSmoke', org.mifos.lite.LiteSmokeTask) {
     gateway = "localhost:${props.getProperty('LITE_PORT_ZEEBE_GATEWAY')}"
     bootstrapServers = "localhost:${props.getProperty('LITE_PORT_KAFKA')}"
 }
+
+def liteProps = new Properties()
+file('lite.properties').withInputStream { liteProps.load(it) }
+def dbNames = [liteProps.getProperty('LITE_CORE_DB')] + liteProps.getProperty('LITE_TENANTS').split(',').toList()
+['dbInit': 'create', 'dbDrop': 'drop'].each { taskName, m ->
+    tasks.register(taskName, org.mifos.lite.LiteDbTask) {
+        mode = m
+        names = dbNames
+        url = "jdbc:postgresql://${liteProps.getProperty('LITE_PG_HOST')}:${liteProps.getProperty('LITE_PG_PORT')}/postgres"
+        user = liteProps.getProperty('LITE_PG_USER')
+    }
+}
