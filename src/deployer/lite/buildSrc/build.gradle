@@ -7,6 +7,11 @@ def versions = new Properties()
 file('../gradle.properties').withInputStream { versions.load(it) }
 
 dependencies {
+    compileOnly gradleApi() // standalone `-p buildSrc test` has no implicit Gradle API
     implementation "io.camunda:zeebe-client-java:${versions.getProperty('zeebeVersion')}"
     implementation "org.apache.kafka:kafka-clients:${versions.getProperty('kafkaVersion')}"
+    implementation "org.postgresql:postgresql:${versions.getProperty('postgresqlVersion')}"
+    testImplementation "org.junit.jupiter:junit-jupiter:${versions.getProperty('junitVersion')}"
 }
+
+test { useJUnitPlatform() }
