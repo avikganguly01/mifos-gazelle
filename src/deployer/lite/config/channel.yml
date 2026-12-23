@@ -1,0 +1,24 @@
+server:
+  ssl:
+    enabled: false
+management:
+  health:
+    redis:
+      enabled: false
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+redis:
+  idempotency:
+    store: memory
+dfspids: "gorilla,wakanda"
+bpmns:
+  tenants:
+    - id: "gorilla"
+      flows:
+        payment-transfer: "minimal_mock_fund_transfer-{dfspid}"
+    - id: "wakanda"
+      flows:
+        payment-transfer: "minimal_mock_fund_transfer-{dfspid}"

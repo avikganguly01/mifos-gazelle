@@ -1,0 +1,10 @@
+fineract:
+  datasource:
+    common:
+      subprotocol: postgresql
+      driverclass_name: org.postgresql.Driver
+# no cloud.aws.enabled: false here. AwsFileTransferImpl always needs the AmazonS3 bean that flag removes;
+# the packaged default builds the client without a network call
+rest:
+  authorization:
+    enabled: false

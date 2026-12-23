@@ -1,0 +1,6 @@
+mockFailure:
+  percentage: 0
+ams:
+  local:
+    enabled: false
+dfspids: "gorilla,wakanda"
