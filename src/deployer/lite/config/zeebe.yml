@@ -1,0 +1,11 @@
+# Single-node broker with the Kafka exporter. Paths and ports come from environment
+# variables set by lite.sh (ZEEBE_BROKER_*), so none are written here.
+zeebe:
+  broker:
+    data:
+      disk:
+        # a desktop with little free disk must not make the broker stop accepting writes
+        enableMonitoring: false
+    exporters:
+      kafka:
+        className: org.mifos.phee.kafkastreamer.exporter.KafkaExporter

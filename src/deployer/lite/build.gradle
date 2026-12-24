@@ -1,0 +1,78 @@
+repositories { mavenCentral() }
+
+configurations {
+    zeebeDist
+    kafkaRuntime {
+        // Kafka 3.9's caffeine publishes an external and a shadowed variant: pick the plain one
+        attributes { attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL)) }
+    }
+}
+
+def kafkaRuntimeVersion = System.getProperty('os.name').startsWith('Windows') ? kafkaVersionWindows : kafkaVersion
+
+dependencies {
+    zeebeDist "io.camunda:camunda-zeebe:${zeebeVersion}@zip"
+    kafkaRuntime "org.apache.kafka:kafka_${scalaBinaryVersion}:${kafkaRuntimeVersion}"
+    // Kafka's own pom ships no logging binding; versions are those of Kafka 3.5.1's gradle/dependencies.gradle
+    kafkaRuntime "org.slf4j:slf4j-reload4j:1.7.36"
+    kafkaRuntime "ch.qos.reload4j:reload4j:1.2.25"
+}
+
+tasks.register('liteInfraZeebe', Sync) {
+    from({ zipTree(configurations.zeebeDist.singleFile) }) {
+        // strip the top folder camunda-zeebe-<version>/
+        eachFile { it.relativePath = new RelativePath(!it.directory, it.relativePath.segments.drop(1) as String[]) }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('infra/zeebe')
+}
+
+tasks.register('liteInfraKafka', Sync) {
+    from configurations.kafkaRuntime
+    into layout.buildDirectory.dir('infra/kafka/libs')
+}
+
+tasks.register('liteInfra') { dependsOn 'liteInfraZeebe', 'liteInfraKafka' }
+
+tasks.register('liteExporter') {
+    def out = layout.buildDirectory.file('lite/jars/exporter.jar')
+    outputs.file out
+    doFirst { gradle.requireRepo('paymenthub-ee-data-pipeline') }
+    if (gradle.missingRepos.contains('paymenthub-ee-data-pipeline')) {
+        // included build absent: never up-to-date, so doFirst raises the clear error every run
+        outputs.upToDateWhen { false }
+        return
+    }
+    def pipeline = gradle.includedBuild('paymenthub-ee-data-pipeline')
+    dependsOn pipeline.task(':exporter:jar')
+    inputs.files fileTree(new File(pipeline.projectDir, 'exporter/build/libs')) { include '*.jar' }  // re-copy when the exporter jar changes
+    doLast {
+        def jars = fileTree(new File(pipeline.projectDir, 'exporter/build/libs')) { include '*.jar' }.files
+        if (jars.size() != 1) {
+            throw new GradleException("Expected exactly one exporter jar in ${pipeline.projectDir}/exporter/build/libs, found ${jars*.name}")
+        }
+        out.get().asFile.parentFile.mkdirs()
+        java.nio.file.Files.copy(jars[0].toPath(), out.get().asFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+tasks.register('liteManifest') {
+    dependsOn 'liteInfra', 'liteExporter'
+    def manifest = layout.buildDirectory.file('lite/manifest.env')
+    def b = layout.buildDirectory
+    outputs.file manifest
+    doLast {
+        def p = { f -> f.asFile.absolutePath.replace('\\', '/') }
+        manifest.get().asFile.parentFile.mkdirs()
+        manifest.get().asFile.text = "ZEEBE_HOME=${p(b.dir('infra/zeebe').get())}\n" +
+            "KAFKA_LIBS=${p(b.dir('infra/kafka/libs').get())}\n" +
+            "EXPORTER_JAR=${p(b.file('lite/jars/exporter.jar').get())}\n"
+    }
+}
+
+tasks.register('liteSmoke', org.mifos.lite.LiteSmokeTask) {
+    def props = new Properties()
+    file('lite.properties').withInputStream { props.load(it) }
+    gateway = "localhost:${props.getProperty('LITE_PORT_ZEEBE_GATEWAY')}"
+    bootstrapServers = "localhost:${props.getProperty('LITE_PORT_KAFKA')}"
+}

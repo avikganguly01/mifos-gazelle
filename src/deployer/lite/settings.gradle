@@ -1,0 +1,29 @@
+rootProject.name = 'lite'
+
+def props = new Properties()
+file('lite.properties').withInputStream { props.load(it) }
+def reposDir = file(System.getenv('LITE_REPOS_DIR') ?: props.getProperty('LITE_REPOS_DIR')).canonicalFile
+
+def services = ['paymenthub-ee-connector-channel', 'paymenthub-ee-bff', 'paymenthub-ee-data-pipeline',
+                'paymenthub-ee-e2e-tests', 'paymenthub-ee-connector-ams-mifosx']
+def gradleProps = new Properties()
+file('gradle.properties').withInputStream { gradleProps.load(it) }
+
+gradle.ext.missingRepos = []
+services.each { name ->
+    def dir = new File(reposDir, name)
+    if (dir.isDirectory()) {
+        includeBuild(dir)
+    } else {
+        gradle.ext.missingRepos << name
+    }
+}
+
+gradle.ext.requireRepo = { String name ->
+    def dir = new File(reposDir, name)
+    if (!dir.isDirectory()) {
+        throw new GradleException("Missing checkout ${dir.path.replace('\\', '/')}. Clone it: " +
+            "git clone https://github.com/avikganguly01/${name} ${dir.path.replace('\\', '/')} && " +
+            "git -C ${dir.path.replace('\\', '/')} checkout ${gradleProps.getProperty('ref.' + name)}")
+    }
+}
