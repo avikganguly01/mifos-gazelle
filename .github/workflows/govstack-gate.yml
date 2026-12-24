@@ -1,0 +1,61 @@
+# Fork-only: runs the GovStack scenarios on a full Gazelle. Not part of the openMF handover.
+# Start it by pushing a branch named govstack-run/<anything>.
+name: govstack gate
+
+on:
+  push:
+    branches: ["govstack-run/**"]
+
+permissions: { contents: read }
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04  # setup-env.sh accepts only Ubuntu 22 and 24, and ubuntu-latest moves on
+    timeout-minutes: 330
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Deploy, run the scenarios, compare
+        run: |
+          mkdir -p out
+          # time, MB of memory still available, MB of swap in use
+          while sleep 10; do
+            echo "$(date -u +%T) $(free -m | awk '/^Mem/ {a = $7} /^Swap/ {print a, $3}')"
+          done > out/memory.txt 2>&1 &
+          bash src/utils/test-scripts/govstack-gate.sh config/govstack/refs.env out
+
+      # events, not "kubectl describe": describe prints the pods' environment, passwords included
+      - name: Save the cluster's state
+        if: always()
+        continue-on-error: true
+        run: |
+          set +e
+          mkdir -p out
+          echo "least memory available (time, MB, MB of swap in use): $(sort -n -k2 out/memory.txt | head -1)"
+          kubectl get pods -A -o wide > out/pods.txt
+          kubectl top nodes > out/top-nodes.txt
+          kubectl get pods -A --no-headers | while read -r ns pod ready status _; do
+            # all of Payment Hub's logs; elsewhere only those of pods that aren't ready
+            [[ $ns != paymenthub ]] && [[ ${ready%/*} == "${ready#*/}" || $status == Completed ]] && continue
+            {
+              kubectl -n "$ns" get events --field-selector "involvedObject.name=$pod"
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix --previous
+            } > "out/$ns-$pod.log" 2>&1
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: govstack-gate
+          path: out/
