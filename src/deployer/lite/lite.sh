@@ -188,7 +188,7 @@ cmd_up() {
   # Probed in parallel: on Windows a closed port takes about 2 s to refuse a connection.
   busy="$(for p in "$LITE_PORT_KAFKA" "$LITE_PORT_KAFKA_CONTROLLER" "$LITE_PORT_ZEEBE_GATEWAY" "$LITE_PORT_ZEEBE_COMMAND" \
     "$LITE_PORT_ZEEBE_INTERNAL" "$LITE_PORT_ZEEBE_MONITORING" "$LITE_PORT_OPS_APP" 5000 \
-    "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_CHANNEL_CAMEL" "$LITE_PORT_MOCK" \
+    "$LITE_PORT_CHANNEL" "$LITE_PORT_CHANNEL_ACTUATOR" "$LITE_PORT_MOCK" \
     ${fin:+$LITE_PORT_AMS $LITE_PORT_AMS_CAMEL $LITE_PORT_WIREMOCK}; do
     (if port_open "$p"; then echo "$p"; fi) &
   done; wait)"
@@ -279,7 +279,7 @@ cmd_up() {
     -jar "$JAR_CHANNEL" "--spring.config.additional-location=file:$LITE_DIR/config/channel.yml" \
     "--server.port=$LITE_PORT_CHANNEL" --server.address=127.0.0.1 \
     "--management.server.port=$LITE_PORT_CHANNEL_ACTUATOR" --management.server.address=127.0.0.1 \
-    "--camel.server-port=$LITE_PORT_CHANNEL_CAMEL" "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
+    "--zeebe.broker.contactpoint=localhost:$LITE_PORT_ZEEBE_GATEWAY" \
     "--operations.url=http://localhost:$LITE_PORT_OPS_APP/api/v1" \
     ${fin:+"--redis.idempotency.apiList=/channel/transfer,/channel/collection,/channel/transactionRequest"}
   wait_http channel "$LITE_PORT_CHANNEL_ACTUATOR" /actuator/health "$LITE_TIMEOUT_CHANNEL"

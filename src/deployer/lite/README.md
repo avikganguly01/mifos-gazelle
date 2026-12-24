@@ -161,7 +161,7 @@ Run them from `src/deployer/lite` as `./lite.sh <command>`. With no command, `li
 | importer-rdbms | **5000 health (hard-coded)**; it has no web server | fixed in the importer's `Healthcheck.java` | none (5000 cannot be changed) |
 | ops-app | 5001 | `--server.port` | `LITE_PORT_OPS_APP` |
 | ams-mifosx (`--with-fineract`) | 7070 HTTP and its Fineract stub, 5002 Camel | `--server.port`, `--camel.server-port` | `LITE_PORT_AMS`, `LITE_PORT_AMS_CAMEL` |
-| channel | 8081 API, 8082 actuator, 5003 Camel | `--server.port`, `--management.server.port`, `--camel.server-port` | `LITE_PORT_CHANNEL`, `LITE_PORT_CHANNEL_ACTUATOR`, `LITE_PORT_CHANNEL_CAMEL` |
+| channel | 8081 API, 8082 actuator | `--server.port`, `--management.server.port` | `LITE_PORT_CHANNEL`, `LITE_PORT_CHANNEL_ACTUATOR` |
 | mock-payment-schema | 8083 | `--server.port` | `LITE_PORT_MOCK` |
 | WireMock, the Fineract stand-in (`--with-fineract`) | 8084 | `--port` | `LITE_PORT_WIREMOCK` |
 | The test suite's own callback server | 53013 | fixed in the suite's `application.yaml` | none; keep it free |
@@ -171,8 +171,8 @@ port. **`lite.properties` key**: where you change it.
 
 `up` refuses to start when a port it will use is taken, and names the port.
 
-Ports 5000, 5002 and 5003 listen on all network interfaces, because configuration cannot move them: the
-importer's health server, and the Camel REST ports of ams-mifosx and channel. Every other port lite opens listens on
+Ports 5000 and 5002 listen on all network interfaces, because configuration cannot move them: the
+importer's health server, and the Camel REST port of ams-mifosx. Every other port lite opens listens on
 loopback (127.0.0.1) only. The test suite's callback server (53013) listens on all interfaces while `test`
 runs.
 
