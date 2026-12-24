@@ -71,7 +71,6 @@ voucherManagementTest.feature: Redeem Voucher API Test #1
 voucherManagementTest.feature: Unsupported Parameter Validation for Create Voucher API test #1
 voucherManagementTest.feature: Unsupported header validation for Create Voucher Api Test #1
 voucherManagementTest.feature: VC-001,002,003,004,005 Error Validity check for Create Voucher API for negative request body #1
-voucherManagementTest.feature: VR-002 Suspend Voucher Api Test #1
 voucherManagementTest.feature: VR-003 Error Validity check for Redeem Voucher API for negative request body #1
 voucherManagementTest.feature: VR-005 Redeem Voucher Api Negative Test when voucher is already redeemed #1
 voucherManagementTest.feature: Validity Check Voucher Api Test #1
