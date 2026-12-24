@@ -1,0 +1,78 @@
+batch.feature: BA-001 Batch Authorization API test #1
+batch.feature: BD-001 Batch transactions API Test #1
+batch.feature: BD-002 Batch transactions API Test with polling callback url #1
+batch.feature: BD-004 Batch Details API Test #1
+batch.feature: BD-005 Batch transaction API Test for Synchronous File Validation with empty file #1
+batch.feature: BD-006 Batch transaction API Test for Synchronous File Validation with invalid file #1
+batch.feature: BD-008 Batch Phased Callback API Test Success #1
+batch.feature: BD-010 Batch summary with failure percent API Test #1
+batch.feature: BD-017 Batch test for de-duplicating payments #1
+billPay.feature: BI-003B: Bill Inquiry API for orchestration fails due to payer fsp not onboarded (PFI TO PBB) #1
+billPay.feature: BP-003 Bill Payments API fails due to mandatory fields missing (PFI to PBB) #1
+billPay.feature: BP-003A Bill Payments API fails due to mandatory fields missing -Bill Id(PFI to PBB) #1
+billPay.feature: RTP-002 Request to Pay is unsuccessful because RtP type of Alias is not specified #1
+billPay.feature: RTP-003 Request to Pay is unsuccessful because RtP type does not match with the information provided #1
+billPay.feature: RTP-004 Request to Pay is unsuccessful because of invalid RTP type (alias or bank account) #1
+billPay.feature: RTP-005 Request to Pay is unsuccessful because of  Alias type and Alias information mismatch #1
+billPay.feature: RTP-006 Request to Pay is unsuccessful because of invalid/incorrect BIC #1
+billPay.feature: Unsupported header validation for Bill Payments API #1
+getTransfer.feature: GT-001 Get Transfers API With Auth #1
+getTxn.feature: GTX-001 Get Txn Req API Test With Auth #1
+getTxn.feature: GTX-002 Get Txn Req API with Params #1
+identityMapperTest.feature: Fetch Beneficiaries API Test #1
+identityMapperTest.feature: IAM-001 Register Beneficiary Api Test #1
+identityMapperTest.feature: IAM-002 Add Payment Modality Api Test #1
+identityMapperTest.feature: IAM-003 Update Payment Modality Api Test #1
+identityMapperTest.feature: IAM-005 Account Lookup Api Consistency Test #1
+identityMapperTest.feature: PPV-11/IAM-004 Account Lookup Api Test #1
+identityMapperTest.feature: RB-001 Register a single beneficiary with Payment Modality - Bank Account #1
+identityMapperTest.feature: RB-002 Register a single beneficiary with Payment Modality - Mobile Money Account #1
+identityMapperTest.feature: RB-003 Register a single beneficiary with Payment Modality - Proxy or Virtual Address #1
+identityMapperTest.feature: RB-004 Register a single beneficiary with Payment Modality - Digital Wallet ID #1
+identityMapperTest.feature: RB-005 Register a single beneficiary with Payment Modality - Voucher #1
+identityMapperTest.feature: RB-006 Register multiple beneficiary with Payment Modality - Bank Account #1
+identityMapperTest.feature: RB-007 Register multiple beneficiary with Payment Modality - Mobile Money Account #1
+identityMapperTest.feature: RB-008 Register multiple beneficiary with Payment Modality - Proxy or Virtual Address #1
+identityMapperTest.feature: RB-009 Register multiple beneficiary with Payment Modality - Digital Wallet ID #1
+identityMapperTest.feature: RB-010 Register multiple beneficiary with Payment Modality - Voucher #1
+identityMapperTest.feature: RB-011 Attempt to Register a 5 Beneficiary - 4 with a valid RegistrationInstitution and 1 with a invalid RegistrationInstitution not available in PayBB #1
+identityMapperTest.feature: RB-012 Attempt to Register a 5 Beneficiary - 4 with a valid format of FunctionalID and 1 with a invalid FunctionalID (not properly formatted) #1
+identityMapperTest.feature: RB-013 Attempt to Register a 5 Beneficiary - 4 with a valid format of FunctionalID and 1 with a invalid FunctionalID (not properly formatted) #1
+identityMapperTest.feature: RB-015 Attempt to register 10 Beneficiary, 8 Beneficiaries have been registered  - 2 of them have been already registered (duplication of beneficiaries functional ID) #1
+identityMapperTest.feature: UB-002 Update a single beneficiary with Financial Address #1
+identityMapperTest.feature: UB-003 Update a single beneficiary with Payment Modality - Mobile Money #1
+identityMapperTest.feature: UB-004 Update a single beneficiary with Payment Modality - Voucher #1
+identityMapperTest.feature: UB-005 Update a single beneficiary with Payment Modality - Digital Wallet #1
+identityMapperTest.feature: UB-006 Update a single beneficiary with Payment Modality - Proxy or Virtual Address #1
+identityMapperTest.feature: UB-008 Update a multiple beneficiary with Financial Address #1
+identityMapperTest.feature: UB-009 Update  multiple beneficiary with Payment Modality - Mobile Money #1
+identityMapperTest.feature: UB-010 Update  multiple beneficiary with Payment Modality - Voucher #1
+identityMapperTest.feature: UB-011 Update  multiple beneficiary with Payment Modality - Digital Wallet #1
+identityMapperTest.feature: UB-012 Update  multiple beneficiary with Payment Modality - Proxy or Virtual Address #1
+identityMapperTest.feature: UB-014 Attempt to update 10 Beneficiaries, 8 are successfully registered while 2 have invalid financial address. (not in correct format) #1
+identityMapperTest.feature: UB-015 Attempt to update 10 Beneficiaries, 8 are successfully registered while 2 have invalid payment modality (not one of 00,01,02,03,04). #1
+identityMapperTest.feature: Update a single beneficiary with Banking Institution Code #1
+jsonWebSignature.feature: JWS-001 Test the jws for batchTransactions #1
+mockFlowTest.feature: MFT-001 Test for minimal mock fund transfer flow #1
+mockserver.feature: MS-001 Mockserver config test #1
+mockserver.feature: MS-002 Mockserver stub test #1
+prepaymentValidation.feature: PV-001 Prepayment validation names the instructions that would fail, and counts the unchecked one #1
+prepaymentValidation.feature: PV-002 Prepayment validation without a tenant is refused #1
+validationErrorCode.feature: ECV-001 GSMA Transfer Api NegativeValue Test #1
+validationErrorCode.feature: ECV-002 GSMA Transfer Api MandatoryValueNotSupplied Test #1
+validationErrorCode.feature: ECV-003 GSMA Transfer Api SamePartiesError Test #1
+validationErrorCode.feature: ECV-004 GSMA Transfer Api FormatError Test #1
+voucherManagementTest.feature: Activate Voucher Api Test #1
+voucherManagementTest.feature: Conflicting/unique data validations check for Create Voucher API #1
+voucherManagementTest.feature: Create Voucher Api Test #1
+voucherManagementTest.feature: Fetch Voucher Api Test #1
+voucherManagementTest.feature: Reactivate Voucher Api Test #1
+voucherManagementTest.feature: Redeem Voucher API Test #1
+voucherManagementTest.feature: Unsupported Parameter Validation for Create Voucher API test #1
+voucherManagementTest.feature: Unsupported header validation for Create Voucher Api Test #1
+voucherManagementTest.feature: VC-001,002,003,004,005 Error Validity check for Create Voucher API for negative request body #1
+voucherManagementTest.feature: VR-002 Suspend Voucher Api Test #1
+voucherManagementTest.feature: VR-003 Error Validity check for Redeem Voucher API for negative request body #1
+voucherManagementTest.feature: VR-005 Redeem Voucher Api Negative Test when voucher is already redeemed #1
+voucherManagementTest.feature: Validity Check Voucher Api Test #1
+voucherManagementTest.feature: Voucher Status Check for inactive voucher, active voucher and redeemed voucher #1
