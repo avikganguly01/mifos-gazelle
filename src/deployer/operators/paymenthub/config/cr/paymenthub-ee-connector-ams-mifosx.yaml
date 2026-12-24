@@ -21,7 +21,7 @@ spec:
   # Migrated to paymenthub-ee-connector-ams-mifosx (Java 21/Spring Boot 3.4).
   # The connector's API is on 5000 (the only port the image EXPOSEs). 7070 is its built-in Fineract stub
   # (server.port, under /fineract), used only with ams.local.enabled=false; it isn't exposed.
-  image: docker.io/openmf/paymenthub-ee-connector-ams-mifosx:dev-bf91d06
+  image: docker.io/openmf/paymenthub-ee-connector-ams-mifosx:dev-9b3c443
   imagePullPolicy: IfNotPresent
   containerPort: 5000
   resources:

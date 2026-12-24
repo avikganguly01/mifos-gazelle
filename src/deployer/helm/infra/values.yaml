@@ -161,6 +161,9 @@ redpanda-console:
   enabled: true
   fullnameOverride: rpconsole
 
+  image:
+    registry: docker.io  # docker.redpanda.com shares one Docker Hub limit among all its users
+
   console:
     config:
       kafka:

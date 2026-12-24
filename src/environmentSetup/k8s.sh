@@ -112,7 +112,6 @@ log_step "Check and load Helm repositories"
 
   # Gazelle Repos List (name and URL)
   local repos=(
-    "kokuwa https://kokuwaio.github.io/helm-charts"
     "codecentric https://codecentric.github.io/helm-charts"
     "bitnami https://charts.bitnami.com/bitnami"
     "cowboysysop https://cowboysysop.github.io/charts/"
