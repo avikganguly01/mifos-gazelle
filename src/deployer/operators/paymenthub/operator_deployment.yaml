@@ -26,7 +26,7 @@ spec:
       serviceAccountName: paymenthub-ee-operator-sa
       containers:
         - name: operator
-          image: docker.io/openmf/paymenthub-ee-k8s-operators:dev-7350a2c
+          image: docker.io/openmf/paymenthub-ee-k8s-operators:dev-6b47705
           imagePullPolicy: IfNotPresent
           env:
             - name: WATCH_NAMESPACE

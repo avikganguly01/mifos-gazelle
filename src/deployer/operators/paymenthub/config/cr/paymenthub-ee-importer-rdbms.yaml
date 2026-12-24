@@ -27,7 +27,7 @@ spec:
   # confirmed via source (Healthcheck.java): a plain HttpServer on port 5000
   # answering "/" with 200 (anything else 404), independent of Spring's
   # server.port/actuator entirely.
-  image: docker.io/openmf/paymenthub-ee-importer-rdbms:dev-286ea05
+  image: docker.io/openmf/paymenthub-ee-importer-rdbms:dev-c5c3fa0
   imagePullPolicy: IfNotPresent
   containerPort: 8000
   livenessProbe:
