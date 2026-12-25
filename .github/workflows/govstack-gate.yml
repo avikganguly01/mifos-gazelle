@@ -34,6 +34,11 @@ jobs:
           done > out/memory.txt 2>&1 &
           bash src/utils/test-scripts/govstack-gate.sh config/govstack/refs.env out
 
+      - name: Ask Fineract's transaction search
+        if: always()
+        continue-on-error: true
+        run: bash config/govstack/search-probe.sh
+
       # events, not "kubectl describe": describe prints the pods' environment, passwords included
       - name: Save the cluster's state
         if: always()
